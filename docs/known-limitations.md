@@ -4,7 +4,11 @@
 - Production runs without Docker (`scripts/prod.sh`) at `https://das.somuchflare.com` (port 443, Let's Encrypt
   certificate). The Docker Compose stack has never been started.
 - The Supabase project is in US West while the host is in New Jersey: about 67 ms per query (East US would be ~10 ms).
-- The real VLM reviewer (Claude via OpenRouter) was exercised with one direct call, not yet through a full episode.
+- SAM 3.1: suggested boxes ran through the real workflow on one DROID episode (191 boxes, $0.09) and the reviewer was
+  checked live against that episode outside the workflow; a reviewer run triggered by a real submission is still to
+  be seen. Masks are ignored (boxes only). Prompts need tuning per project. The spend ledger is a local file.
+- The Poseidon preview clips may not be sent to model providers (their terms); SAM and VLM are off for those projects.
+- The VLM reviewer (OpenRouter) is switched off; it was exercised with one direct call only.
 - A real Resend e-mail has not been sent yet (the key is send-only and accepted by the API; first sign-in is the test).
 - Process supervision is a shell restart loop plus an `@reboot` crontab entry; a reboot has not been tested.
 - Backups go to `~/das-backups` on the same disk; nothing is copied off the host.

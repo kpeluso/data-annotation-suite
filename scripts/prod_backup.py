@@ -55,7 +55,7 @@ if s.backup_s3_endpoint and s.backup_s3_bucket and s.backup_s3_access_key and s.
         for o in page.get("Contents", []):
             have[o["Key"]] = o["Size"]
     rc.upload_file(dump, rb, f"db/{os.path.basename(dump)}")
-    sent = 0
+    todo = []
     for dirpath, _, names in os.walk(root):
         for n in names:
             if n.endswith(".part"):
@@ -63,11 +63,21 @@ if s.backup_s3_endpoint and s.backup_s3_bucket and s.backup_s3_access_key and s.
             path = os.path.join(dirpath, n)
             key = "objects/" + bucket + "/" + os.path.relpath(path, root).replace(os.sep, "/")
             if have.get(key) != os.path.getsize(path):
-                rc.upload_file(path, rb, key)
-                sent += 1
+                todo.append((path, key))
+    # Stay inside the bucket's free allowance: refuse to grow past BACKUP_S3_MAX_GB (default 9 of R2's free 10 GB).
+    cap = s.backup_s3_max_gb * 1e9
+    after = sum(have.values()) + os.path.getsize(dump) + sum(os.path.getsize(p) for p, _ in todo)
+    sent = 0
+    if after > cap:
+        print(f"WARNING: off-host copy of media SKIPPED: the bucket would hold {after / 1e9:.2f} GB, over the {s.backup_s3_max_gb} GB limit "
+              f"(BACKUP_S3_MAX_GB). Only the database dump was uploaded.")
+    else:
+        for path, key in todo:
+            rc.upload_file(path, rb, key)
+            sent += 1
     old = sorted(k for k in have if k.startswith("db/das-") and k.endswith(".dump"))
     for k in old[:max(0, len(old) + 1 - s.backup_keep_remote_dumps)]:
         rc.delete_object(Bucket=rb, Key=k)
-    remote = f"copied off-host to bucket '{rb}': database dump + {sent} new object(s)"
+    remote = f"copied off-host to bucket '{rb}': database dump + {sent} new object(s); bucket now holds about {min(after, cap) / 1e9:.2f} GB of the {s.backup_s3_max_gb} GB limit"
 print(f"off-host: {remote}")
 print(f"backup complete: {dump} ({os.path.getsize(dump) // 1024} KB); objects: {copied} copied, {total} in bucket -> {root}")

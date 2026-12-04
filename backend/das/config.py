@@ -114,6 +114,7 @@ class Settings(BaseSettings):
     backup_s3_access_key: str = ""
     backup_s3_secret_key: str = ""
     backup_keep_remote_dumps: int = 30
+    backup_s3_max_gb: float = 9.0  # never grow the off-host bucket beyond this (Cloudflare R2's free tier is 10 GB)
 
     # Observability
     otel_exporter_otlp_endpoint: str = ""  # e.g. http://otel-collector:4318 ; empty disables export
