@@ -273,6 +273,20 @@ Preconditions: an accepted batch with **Sharing -> Share this batch with custome
 | 4 | Download export | Only when *Allow customers to download exports* is on; otherwise no button and the server refuses | Automated |
 | 5 | Try a batch URL that is not shared | "Not found" | Browser + Automated |
 
+### 6.6 God mode (one account, every role)
+
+Accounts flagged as gods see a gold **View as** switch in the top bar, on every page and in every perspective.
+
+1. Pick **Annotator**, **Reviewer**, **Adjudicator**, **Customer**, **Project admin**, **Organization admin** or
+   **Organization owner**. The page reloads at *My work* and the whole site (menus, queues, permissions) is that role's.
+2. Pick **Myself (real roles)** to go back.
+3. To do annotation or review work as a god: switch to *Project admin*, open a batch, and assign an episode to
+   yourself (gods are listed in the annotator and reviewer pickers). Then switch to *Annotator* or *Reviewer*; the
+   episode is in your queue. Adjudication needs no assignment.
+4. You still cannot review an episode you annotated yourself. That rule has no exceptions.
+
+Grant or remove the flag on the server: `scripts/prod.sh cli set-god --email someone@example.com` (add `--off`).
+
 ## 7. Test scenarios
 
 ### 7.1 Disagreement -> adjudication -> reflected everywhere

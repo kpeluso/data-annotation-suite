@@ -2,7 +2,7 @@
 import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { api } from '@/lib/api';
+import { api, put, toApiError } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import type { Me, ProjectRef } from '@/lib/types';
 import { ErrorState, Loading } from './ui';
@@ -37,6 +37,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const [orgChoice, setOrgChoice] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -91,6 +93,19 @@ export default function AppShell({ children }: { children: ReactNode }) {
     }
     window.location.assign('/login');
   }
+  async function switchPerspective(value: string) {
+    setSwitching(true);
+    setSwitchError(null);
+    try {
+      await put('/api/auth/perspective', { view_as: value || null });
+      // Every page was loaded with the old permissions; start again from the home page of the new role.
+      window.location.assign('/');
+    } catch (e) {
+      setSwitchError(toApiError(e).message);
+      setSwitching(false);
+    }
+  }
+  const god = session.me.god;
   const nav: { href: string; label: string; active: boolean; show: boolean }[] = [
     { href: '/', label: 'My work', active: pathname === '/', show: !customerOnly },
     { href: '/projects', label: 'Projects', active: /^\/(projects|batches|episodes)/.test(pathname) && !/\/admin/.test(pathname), show: !customerOnly || orgAdmin },
@@ -152,6 +167,16 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <Link key={n.label} href={n.href} className={n.active ? 'active' : ''}>{n.label}</Link>
             ))}
           </nav>
+          {god && (
+            <label className={`godswitch${god.view_as ? ' on' : ''}`} title={switchError || 'God mode: see and use the site as any role. Only you see this switch.'}>
+              <span className="godswitch-label" aria-hidden>{switchError ? 'Switch failed' : 'View as'}</span>
+              <span className="sr-only">View the site as a role</span>
+              <select value={god.view_as || ''} disabled={switching} onChange={(e) => switchPerspective(e.target.value)}>
+                <option value="">Myself (real roles)</option>
+                {god.perspectives.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+              </select>
+            </label>
+          )}
           <div className="usermenu" ref={menuRef}>
             <button className="btn ghost" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
               <span className="avatar" aria-hidden>{(session.me.user.display_name || session.me.user.email).slice(0, 1).toUpperCase()}</span>

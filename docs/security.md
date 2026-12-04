@@ -50,6 +50,22 @@ they need.
   matched against a strict whitelist (no path traversal). The bucket is private; presigned URLs are for uploads
   only, scoped to one object key, and expire after 15 minutes.
 
+### God mode (perspective switching)
+
+A user with the `is_god` flag gets a **View as** switch in the top bar and can use the site as any role: organization
+owner, organization admin, project admin, annotator, reviewer, adjudicator or customer, or "Myself" (their real roles).
+
+- The flag is granted only from the server: `scripts/prod.sh cli set-god --email a@x.com b@y.com` (`--off` removes it).
+  There is no screen or API that grants it. A new address is created and added to the first organization as a member.
+- The chosen perspective is stored on the session and **enforced by the API**: as an annotator, admin endpoints answer
+  403; as a customer, unshared batches are hidden. The switch itself depends only on the flag, so it is offered in
+  every perspective and a god can always switch back.
+- It applies to every project in the organizations the god belongs to, and to no others.
+- Gods can be assigned annotation or review work in any project without holding the role. Separation of duties is
+  unchanged: nobody, god or not, can review an episode they annotated.
+- Every action is still recorded under the god's own account; each switch is an audit event
+  (`god.perspective_changed`), as are `god.granted` / `god.revoked`.
+
 ## Data integrity
 
 - Database triggers make submitted work, reviews, audit and decided gate results immutable (see `data-model.md`).

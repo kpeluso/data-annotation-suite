@@ -237,6 +237,27 @@ def import_dataset(fmt: str, path: str, project: str, batch_name: str, owner_ema
         datasets.cleanup(bundles)
 
 
+def set_god(email: str, on: bool = True) -> dict:
+    """Grant (or remove) the god flag: the user may then switch to any role's perspective from the top bar.
+    A new god who belongs to no organization is added to the first one as a plain member, so they can sign in."""
+    email = normalize_email(email)
+    with session_scope() as db:
+        u = db.scalar(select(User).where(User.email == email))
+        if u is None:
+            if not on:
+                return {"email": email, "is_god": False, "note": "no such user"}
+            u = get_or_create_user(db, email)
+        if on and db.scalar(select(OrgMembership.id).where(OrgMembership.user_id == u.id)) is None:
+            org = db.scalar(select(Organization).order_by(Organization.created_at))
+            if org is None:
+                sys.exit("no organization exists yet; run first-run first")
+            db.add(OrgMembership(org_id=org.id, user_id=u.id, role="member"))
+        if u.is_god != on:
+            u.is_god = on
+            audit(db, Actor.system(), "god.granted" if on else "god.revoked", "user", u.id, data={"email": email})
+        return {"email": email, "is_god": u.is_god, "user_id": str(u.id)}
+
+
 def check() -> None:
     s = get_settings()
     from .reviewers import REGISTRY
@@ -264,6 +285,9 @@ def main(argv=None) -> None:
     sp = sub.add_parser("sam-preannotate", help="suggest boxes with SAM 3.1 for one episode (project must define settings.sam.concepts)")
     sp.add_argument("--episode", required=True)
     sub.add_parser("sam-usage", help="what SAM 3.1 calls have cost so far, from the local ledger")
+    sg = sub.add_parser("set-god", help="let a user switch to any role's perspective (--off to remove)")
+    sg.add_argument("--email", required=True, nargs="+")
+    sg.add_argument("--off", action="store_true")
     sub.add_parser("check")
     ws = sub.add_parser("warehouse-sync")
     ws.add_argument("--out", default=None)
@@ -297,6 +321,9 @@ def main(argv=None) -> None:
     elif a.cmd == "sam-usage":
         from .integrations import sam
         print(json.dumps({"spent_usd": sam.spent_usd(), "limit_usd": get_settings().sam_max_spend_usd}))
+    elif a.cmd == "set-god":
+        for e in a.email:
+            print(json.dumps(set_god(e, not a.off)))
     elif a.cmd == "check":
         check()
     elif a.cmd == "warehouse-sync":

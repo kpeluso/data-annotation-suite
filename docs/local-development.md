@@ -39,7 +39,7 @@ The Compose files could not be executed on the build machine (no Docker there); 
 
 ```bash
 scripts/dev-services.sh start
-cd backend && .venv/bin/pytest          # 17 tests, ~1 minute; uses database das_test, bucket das-test, stream DAS_TEST
+cd backend && .venv/bin/pytest          # 23 tests, ~1 minute; uses database das_test, bucket das-test, stream DAS_TEST
 cd frontend && npx tsc --noEmit && npm run build
 ```
 

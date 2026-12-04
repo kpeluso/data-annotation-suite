@@ -56,6 +56,17 @@ def jsonb(default=dict):
 # ----------------------------------------------------------------------------- identity & access
 ORG_ROLES = ("owner", "admin", "member")
 PROJECT_ROLES = ("admin", "annotator", "reviewer", "adjudicator", "customer")
+# A "god" (users.is_god) may look at, and act in, the application as any of these. The choice is stored on the
+# session (auth_sessions.view_as); NULL means "my real roles". value -> (organization role, project roles).
+PERSPECTIVES: dict[str, tuple[str, frozenset[str]]] = {
+    "org_owner": ("owner", frozenset({"admin"})),
+    "org_admin": ("admin", frozenset({"admin"})),
+    "project_admin": ("member", frozenset({"admin"})),
+    "annotator": ("member", frozenset({"annotator"})),
+    "reviewer": ("member", frozenset({"reviewer"})),
+    "adjudicator": ("member", frozenset({"adjudicator"})),
+    "customer": ("member", frozenset({"customer"})),
+}
 
 
 class Organization(Base):
@@ -74,6 +85,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True)  # stored lower-cased
     display_name: Mapped[str] = mapped_column(String(200), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_god: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # set only by `das.cli set-god`
     created_at: Mapped[datetime] = ts()
     last_login_at: Mapped[datetime | None] = ts(nullable=True)
 
@@ -137,6 +149,7 @@ class AuthSession(Base):
     user_id: Mapped[uuid.UUID] = fk("users.id")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = ts(nullable=True)
+    view_as: Mapped[str | None] = mapped_column(String(20), nullable=True)  # PERSPECTIVES key; honoured only for gods
     user_agent: Mapped[str] = mapped_column(String(300), default="")
     ip: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = ts()

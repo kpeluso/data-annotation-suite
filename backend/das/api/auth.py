@@ -13,10 +13,10 @@ from ..config import get_settings
 from ..db import get_db
 from ..emailer import EmailNotConfigured, email_mode, send_email
 from ..errors import ServiceError
-from ..models import (AuthSession, DevMailbox, Invitation, MagicLinkToken, Organization, OrgMembership, Project,
+from ..models import (PERSPECTIVES, AuthSession, DevMailbox, Invitation, MagicLinkToken, Organization, OrgMembership, Project,
                       ProjectMembership, User)
 from ..security import hash_token, issue_session_jwt, new_token, normalize_email, session_expiry
-from .deps import Principal, current_principal, project_roles
+from .deps import Principal, current_principal, org_role, project_roles
 
 log = logging.getLogger("das.auth")
 router = APIRouter(prefix="/api", tags=["auth"])
@@ -147,9 +147,12 @@ def user_json(u: User) -> dict:
     return {"id": str(u.id), "email": u.email, "display_name": u.display_name}
 
 
-@router.get("/auth/me")
-def me(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
-    orgs = [{"id": str(o.id), "name": o.name, "slug": o.slug, "role": m.role}
+PERSPECTIVE_LABELS = {"org_owner": "Organization owner", "org_admin": "Organization admin", "project_admin": "Project admin",
+                      "annotator": "Annotator", "reviewer": "Reviewer", "adjudicator": "Adjudicator", "customer": "Customer"}
+
+
+def me_json(db: Session, p: Principal) -> dict:
+    orgs = [{"id": str(o.id), "name": o.name, "slug": o.slug, "role": org_role(db, p.id, o.id)}
             for o, m in db.execute(select(Organization, OrgMembership).join(OrgMembership, OrgMembership.org_id == Organization.id)
                                    .where(OrgMembership.user_id == p.id))]
     org_ids = [o["id"] for o in orgs]
@@ -158,7 +161,36 @@ def me(p: Principal = Depends(current_principal), db: Session = Depends(get_db, 
         roles = project_roles(db, p.id, pr)
         if roles:
             projects.append({"id": str(pr.id), "name": pr.name, "org_id": str(pr.org_id), "roles": sorted(roles)})
-    return {"user": user_json(p.user), "orgs": orgs, "projects": projects, "email_mode": email_mode() if org_ids else None}
+    out = {"user": {**user_json(p.user), "is_god": p.user.is_god}, "orgs": orgs, "projects": projects,
+           "email_mode": email_mode() if org_ids else None}
+    if p.user.is_god:  # the switch is offered in every perspective, so a god can always get back
+        out["god"] = {"view_as": p.view_as, "perspectives": [{"value": k, "label": PERSPECTIVE_LABELS[k]} for k in PERSPECTIVES]}
+    return out
+
+
+@router.get("/auth/me")
+def me(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
+    return me_json(db, p)
+
+
+class PerspectiveBody(BaseModel):
+    view_as: str | None = None  # a PERSPECTIVES key, or null for "my real roles"
+
+
+@router.put("/auth/perspective")
+def set_perspective(body: PerspectiveBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
+    """Gods only. Depends on the god flag alone, never on the current perspective, so it cannot lock itself out."""
+    if not p.user.is_god:
+        raise ServiceError(403, "forbidden", "only a god can switch perspective")
+    if body.view_as is not None and body.view_as not in PERSPECTIVES:
+        raise ServiceError(422, "invalid", f"unknown perspective; choose one of: {', '.join(PERSPECTIVES)}")
+    sess = db.get(AuthSession, p.session_id)
+    if sess.view_as != body.view_as:
+        audit(db, Actor("user", p.id), "god.perspective_changed", "user", p.id, data={"from": sess.view_as, "to": body.view_as})
+        sess.view_as = body.view_as
+    p.view_as = body.view_as
+    db.info["perspective"] = (p.id, body.view_as) if body.view_as else None
+    return me_json(db, p)
 
 
 class ProfileUpdate(BaseModel):

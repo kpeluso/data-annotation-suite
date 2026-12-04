@@ -103,7 +103,7 @@ function MembersTab({ project }: { project: Project }) {
                   return (
                     <tr key={m.id}>
                       <td><strong>{m.display_name || m.email}</strong><div className="muted small">{m.email}</div></td>
-                      <td><Chip tone={implicit ? 'indigo' : 'gray'}>{m.org_role}</Chip></td>
+                      <td><Chip tone={implicit ? 'indigo' : 'gray'}>{m.org_role}</Chip>{m.is_god && <span title="Can switch to any role and be assigned any work"><Chip tone="amber">god</Chip></span>}</td>
                       {ROLES.map((r) => {
                         const has = m.roles.includes(r);
                         const forced = r === 'admin' && implicit;

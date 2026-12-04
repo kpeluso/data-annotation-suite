@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..errors import ServiceError, forbidden, not_found
-from ..models import (Adjudication, AnnotationAssignment, AuthSession, Batch, Episode, OrgMembership, Project,
+from ..models import (PERSPECTIVES, Adjudication, AnnotationAssignment, AuthSession, Batch, Episode, OrgMembership, Project,
                       ProjectMembership, ReviewAssignment, User)
 from ..security import decode_session_jwt
 
@@ -19,6 +19,7 @@ from ..security import decode_session_jwt
 class Principal:
     user: User
     session_id: uuid.UUID
+    view_as: str | None = None  # a god's chosen perspective (None = real roles)
 
     @property
     def id(self) -> uuid.UUID:
@@ -42,12 +43,34 @@ def current_principal(request: Request, db: Session = Depends(get_db, scope="fun
     if user is None or not user.is_active:
         raise ServiceError(401, "unauthenticated", "this account is disabled")
     request.state.user_id = str(user.id)
-    return Principal(user, sid)
+    view_as = sess.view_as if (user.is_god and sess.view_as in PERSPECTIVES) else None
+    # Every permission helper below receives this same request-scoped Session, so the perspective travels with it.
+    db.info["perspective"] = (user.id, view_as) if view_as else None
+    return Principal(user, sid, view_as)
 
 
 # ----------------------------------------------------------------------------- org / project scope
-def org_role(db: Session, user_id, org_id) -> str | None:
+def perspective(db: Session, user_id) -> str | None:
+    """The perspective a god has switched to for this request, if `user_id` is that god."""
+    cur = db.info.get("perspective")
+    return cur[1] if cur and cur[0] == user_id else None
+
+
+def real_org_role(db: Session, user_id, org_id) -> str | None:
     return db.scalar(select(OrgMembership.role).where(OrgMembership.org_id == org_id, OrgMembership.user_id == user_id))
+
+
+def org_role(db: Session, user_id, org_id) -> str | None:
+    real = real_org_role(db, user_id, org_id)
+    view = perspective(db, user_id)
+    if view and real is not None:  # a perspective never reaches into an organization the god does not belong to
+        return PERSPECTIVES[view][0]
+    return real
+
+
+def is_god_in_org(db: Session, user_id, org_id) -> bool:
+    u = db.get(User, user_id)
+    return bool(u and u.is_god and u.is_active and real_org_role(db, user_id, org_id) is not None)
 
 
 def require_org_admin(db: Session, p: Principal, org_id) -> str:
@@ -60,6 +83,9 @@ def require_org_admin(db: Session, p: Principal, org_id) -> str:
 
 
 def project_roles(db: Session, user_id, project: Project) -> set[str]:
+    view = perspective(db, user_id)
+    if view:
+        return set(PERSPECTIVES[view][1]) if real_org_role(db, user_id, project.org_id) is not None else set()
     roles = set(db.scalars(select(ProjectMembership.role).where(ProjectMembership.project_id == project.id,
                                                                 ProjectMembership.user_id == user_id)))
     if org_role(db, user_id, project.org_id) in ("owner", "admin"):

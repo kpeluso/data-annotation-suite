@@ -117,6 +117,10 @@ input.narrow { width: 96px; } textarea { resize: vertical; line-height: 1.4; }
 .org-name { color: #aab4c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sep { color: #5b6677; }
 .role-tags .chip { background: #2a3444; color: #c9d3e2; }
 .topnav { display: none; gap: 2px; } .topnav a { padding: 6px 10px; border-radius: var(--radius-sm); color: #c9d3e2; } .topnav a.active { background: #2a3444; color: #fff; }
+.godswitch { display: flex; align-items: center; gap: 6px; flex: none; padding: 2px 4px 2px 8px; border-radius: 6px; border: 1px solid #5a4a12; background: #2b2410; }
+.godswitch-label { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #f2c94c; white-space: nowrap; }
+.godswitch select { background: #222a37; color: #e6e9ef; border-color: #364153; height: 26px; min-height: 26px; padding: 2px 6px; width: auto; max-width: 190px; }
+.godswitch.on { border-color: #f2c94c; background: #4a3b08; } .godswitch.on select { border-color: #f2c94c; font-weight: 700; }
 .usermenu { position: relative; } .usermenu > .btn { color: #e6e9ef; } .usermenu > .btn:hover { background: #2a3444 !important; }
 .avatar { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; }
 .menu { position: absolute; right: 0; top: 36px; width: 240px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 6px; z-index: 40; }
@@ -303,4 +307,4 @@ button.lane-label { cursor: pointer; } button.lane-label:hover { background: var
   .state-timeline li { grid-template-columns: 1fr; gap: 2px; } .page { padding: 12px; }
   .editor-side, .editor-side.wide { width: 320px; } .tl-hint { display: none; }
 }
-@media (max-width: 760px) { .switchers .org-name, .switchers .sep { display: none; } .switchers select { max-width: 150px; } .row3, .row4 { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 760px) { .godswitch-label { display: none; } .godswitch select { max-width: 120px; } .switchers .org-name, .switchers .sep { display: none; } .switchers select { max-width: 150px; } .row3, .row4 { grid-template-columns: 1fr 1fr; } }

@@ -1,13 +1,15 @@
 // Shapes returned by the FastAPI backend (see backend/das/api/*.py — the dict literals are the contract).
 
-export interface User { id: string; email: string; display_name: string }
+export interface User { id: string; email: string; display_name: string; is_god?: boolean }
 export type ProjectRole = 'admin' | 'annotator' | 'reviewer' | 'adjudicator' | 'customer';
 export interface OrgRef { id: string; name: string; slug: string; role: string }
 export interface ProjectRef { id: string; name: string; org_id: string; roles: ProjectRole[] }
-export interface Me { user: User; orgs: OrgRef[]; projects: ProjectRef[]; email_mode: string | null }
+/** Present only for gods: the perspective they are looking through (null = their real roles) and the ones on offer. */
+export interface GodView { view_as: string | null; perspectives: { value: string; label: string }[] }
+export interface Me { user: User; orgs: OrgRef[]; projects: ProjectRef[]; email_mode: string | null; god?: GodView }
 
 export interface Project { id: string; org_id: string; name: string; description: string; settings: Record<string, unknown>; roles: ProjectRole[]; created_at: string }
-export interface Member extends User { org_role: string; roles: ProjectRole[]; is_active: boolean; last_login_at?: string | null }
+export interface Member extends User { org_role: string; roles: ProjectRole[]; is_active: boolean; is_god?: boolean; last_login_at?: string | null }
 export interface Invitation { id: string; email: string; org_role: string; project_id: string | null; project_roles: string[]; expires_at: string; created_at: string; status: 'pending' | 'accepted' | 'revoked' | 'expired' }
 
 // ---- task schema (das.schema/v1)

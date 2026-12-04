@@ -183,7 +183,7 @@ def project_members(project_id: uuid.UUID, p: Principal = Depends(current_princi
     pr, _ = get_project(db, p, project_id, "admin")
     out: dict[str, dict] = {}
     for u, m in db.execute(select(User, OrgMembership).join(OrgMembership, OrgMembership.user_id == User.id).where(OrgMembership.org_id == pr.org_id)):
-        out[str(u.id)] = {**user_json(u), "org_role": m.role, "roles": [], "is_active": u.is_active}
+        out[str(u.id)] = {**user_json(u), "org_role": m.role, "roles": [], "is_active": u.is_active, "is_god": u.is_god}
     for m in db.scalars(select(ProjectMembership).where(ProjectMembership.project_id == pr.id)):
         if str(m.user_id) in out:
             out[str(m.user_id)]["roles"].append(m.role)

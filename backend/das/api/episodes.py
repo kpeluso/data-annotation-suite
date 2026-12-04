@@ -17,7 +17,7 @@ from ..models import (Adjudication, AnnotationAssignment, Batch, Episode, MediaA
                       ProjectMembership, ReviewAssignment, SensorStream, User, WorkflowTransition)
 from ..statemachine import transition_episode
 from .auth import user_json
-from .deps import Principal, current_principal, get_batch, get_episode, org_role, project_roles
+from .deps import Principal, current_principal, get_batch, get_episode, is_god_in_org, org_role, project_roles
 
 router = APIRouter(prefix="/api", tags=["episodes"])
 
@@ -185,6 +185,9 @@ class AssignBody(BaseModel):
 
 
 def _has_role(db: Session, user_id, project_id, role: str) -> bool:
+    pr = db.get(Project, project_id)
+    if pr is not None and is_god_in_org(db, user_id, pr.org_id):
+        return True  # a god can be given any work; who-may-review-whom is still enforced below
     return db.scalar(select(ProjectMembership.id).where(ProjectMembership.project_id == project_id, ProjectMembership.user_id == user_id,
                                                         ProjectMembership.role == role)) is not None
 
@@ -270,9 +273,14 @@ def my_queue(p: Principal = Depends(current_principal), db: Session = Depends(ge
     review = db.scalars(select(Episode).join(ReviewAssignment, ReviewAssignment.episode_id == Episode.id).where(
         ReviewAssignment.reviewer_id == p.id, ReviewAssignment.status.in_(("active", "blind_submitted")),
         Episode.state == "independent_review").order_by(Episode.updated_at))
-    adj_projects = list(db.scalars(select(ProjectMembership.project_id).where(ProjectMembership.user_id == p.id, ProjectMembership.role == "adjudicator")))
+    mine = {pr.id: project_roles(db, p.id, pr) for pr in db.scalars(select(Project).where(Project.archived_at.is_(None)))}
+    adj_projects = [pid for pid, r in mine.items() if "adjudicator" in r]
     adjudicate = db.scalars(select(Episode).where(Episode.project_id.in_(adj_projects or [uuid.uuid4()]), Episode.state == "adjudication").order_by(Episode.updated_at))
-    return {"annotate": rows(annotate), "review": rows(review), "adjudicate": rows(adjudicate)}
+    out = {"annotate": rows(annotate), "review": rows(review), "adjudicate": rows(adjudicate)}
+    # work assigned in a project where the caller does not (currently) hold the role is not theirs to open
+    for key, role in (("annotate", "annotator"), ("review", "reviewer")):
+        out[key] = [r for r in out[key] if role in mine.get(uuid.UUID(r["project"]["id"]), set())]
+    return out
 
 
 @router.get("/episodes/{episode_id}/telemetry")

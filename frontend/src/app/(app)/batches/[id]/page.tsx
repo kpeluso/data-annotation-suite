@@ -103,8 +103,9 @@ function EpisodesTab({ batch, onChanged }: { batch: Batch; onChanged: () => void
   const canAdd = batch.status === 'open' || batch.status === 'rework';
   const rows = (eps.data || []).filter((e) => !filter || e.state === filter);
   const states = [...new Set((eps.data || []).map((e) => e.state))];
-  const annotators = (members.data || []).filter((m) => m.roles.includes('annotator') && m.is_active);
-  const reviewers = (members.data || []).filter((m) => m.roles.includes('reviewer') && m.is_active);
+  // gods can be given any work (the server agrees), so they are offered alongside the role holders
+  const annotators = (members.data || []).filter((m) => (m.roles.includes('annotator') || m.is_god) && m.is_active);
+  const reviewers = (members.data || []).filter((m) => (m.roles.includes('reviewer') || m.is_god) && m.is_active);
 
   return (
     <section className="panel">
