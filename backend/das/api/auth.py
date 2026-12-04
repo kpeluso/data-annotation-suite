@@ -54,7 +54,7 @@ def send_link_email(db: Session, email: str, url: str, minutes: int, invited_to:
 
 
 @router.post("/auth/request-link", status_code=202)
-def request_link(body: LinkRequest, request: Request, db: Session = Depends(get_db)):
+def request_link(body: LinkRequest, request: Request, db: Session = Depends(get_db, scope="function")):
     """Always answers the same way, whether or not the address is known (no account enumeration)."""
     s = get_settings()
     email, ip = normalize_email(body.email), client_ip(request)
@@ -98,7 +98,7 @@ def accept_invitation(db: Session, inv: Invitation, user: User) -> None:
 
 
 @router.post("/auth/verify")
-def verify(body: VerifyRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+def verify(body: VerifyRequest, request: Request, response: Response, db: Session = Depends(get_db, scope="function")):
     s = get_settings()
     ip = client_ip(request)
     if not ratelimit.hit(f"verify:ip:{ip}", s.rl_verify_per_ip_per_10min, 600):
@@ -136,7 +136,7 @@ def verify(body: VerifyRequest, request: Request, response: Response, db: Sessio
 
 
 @router.post("/auth/logout", status_code=204)
-def logout(response: Response, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def logout(response: Response, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     sess = db.get(AuthSession, p.session_id)
     sess.revoked_at = datetime.now(timezone.utc)
     response.delete_cookie(get_settings().session_cookie_name, path="/")
@@ -148,7 +148,7 @@ def user_json(u: User) -> dict:
 
 
 @router.get("/auth/me")
-def me(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def me(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     orgs = [{"id": str(o.id), "name": o.name, "slug": o.slug, "role": m.role}
             for o, m in db.execute(select(Organization, OrgMembership).join(OrgMembership, OrgMembership.org_id == Organization.id)
                                    .where(OrgMembership.user_id == p.id))]
@@ -166,14 +166,14 @@ class ProfileUpdate(BaseModel):
 
 
 @router.patch("/auth/me")
-def update_me(body: ProfileUpdate, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def update_me(body: ProfileUpdate, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     p.user.display_name = body.display_name.strip()
     db.add(p.user)
     return {"user": user_json(p.user)}
 
 
 @router.get("/dev/mailbox")
-def dev_mailbox(email: str | None = None, db: Session = Depends(get_db)):
+def dev_mailbox(email: str | None = None, db: Session = Depends(get_db, scope="function")):
     """Development convenience: read captured sign-in emails. Does not exist in production."""
     if get_settings().is_prod or email_mode() != "dev_mailbox":
         raise ServiceError(404, "not_found", "not found")

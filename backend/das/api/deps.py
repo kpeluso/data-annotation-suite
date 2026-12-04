@@ -25,7 +25,7 @@ class Principal:
         return self.user.id
 
 
-def current_principal(request: Request, db: Session = Depends(get_db)) -> Principal:
+def current_principal(request: Request, db: Session = Depends(get_db, scope="function")) -> Principal:
     token = request.cookies.get(get_settings().session_cookie_name)
     claims = decode_session_jwt(token) if token else None
     if not claims:

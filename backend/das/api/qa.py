@@ -38,7 +38,7 @@ def result_json(db: Session, r: BatchQualityResult, episodes: bool = False, inte
 
 
 @router.get("/batches/{batch_id}/dashboard")
-def dashboard(batch_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def dashboard(batch_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     b, roles = get_batch(db, p, batch_id)
     internal = "admin" in roles
     if not internal and "customer" not in roles:
@@ -70,7 +70,7 @@ def dashboard(batch_id: uuid.UUID, p: Principal = Depends(current_principal), db
 
 
 @router.post("/batches/{batch_id}/qa/run", status_code=202)
-def qa_run(batch_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def qa_run(batch_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     b, _ = get_batch(db, p, batch_id, "admin")
     svc_qa.request_run(db, b, p.id)
     return {"message": "quality gate started"}
@@ -83,7 +83,7 @@ class DecideBody(BaseModel):
 
 
 @router.post("/batches/{batch_id}/qa/decide")
-def qa_decide(batch_id: uuid.UUID, body: DecideBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def qa_decide(batch_id: uuid.UUID, body: DecideBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     get_batch(db, p, batch_id, "admin")
     b = db.execute(select(Batch).where(Batch.id == batch_id).with_for_update()).scalar_one()
     res = db.scalar(select(BatchQualityResult).where(BatchQualityResult.batch_id == b.id, BatchQualityResult.status == "computed")
@@ -95,7 +95,7 @@ def qa_decide(batch_id: uuid.UUID, body: DecideBody, p: Principal = Depends(curr
 
 
 @router.post("/batches/{batch_id}/qa/withdraw")
-def qa_withdraw(batch_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def qa_withdraw(batch_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     get_batch(db, p, batch_id, "admin")
     b = db.execute(select(Batch).where(Batch.id == batch_id).with_for_update()).scalar_one()
     svc_qa.withdraw(db, b, p.id)
@@ -111,12 +111,12 @@ def _result(db, p, result_id) -> BatchQualityResult:
 
 
 @router.get("/qa/results/{result_id}")
-def qa_result(result_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def qa_result(result_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     return result_json(db, _result(db, p, result_id), episodes=True)
 
 
 @router.get("/qa/results/{result_id}/verify")
-def qa_verify(result_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def qa_verify(result_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """Recompute the recorded result from the recorded inputs and report whether it reproduces."""
     return svc_qa.verify(db, _result(db, p, result_id))
 
@@ -141,13 +141,13 @@ def _can_export(b: Batch, roles: set[str]) -> bool:
 
 
 @router.post("/batches/{batch_id}/exports", status_code=202)
-def create_export(batch_id: uuid.UUID, body: ExportBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def create_export(batch_id: uuid.UUID, body: ExportBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     b, _ = get_batch(db, p, batch_id, "admin")
     return export_json(db, svc_export.request_export(db, b, p.id, body.model_dump()))
 
 
 @router.get("/batches/{batch_id}/exports")
-def list_exports(batch_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def list_exports(batch_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     b, roles = get_batch(db, p, batch_id)
     if not _can_export(b, roles):
         raise forbidden("exports are not shared with you for this batch")
@@ -159,7 +159,7 @@ def list_exports(batch_id: uuid.UUID, p: Principal = Depends(current_principal),
 
 
 @router.get("/exports/{job_id}/download")
-def download_export(job_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def download_export(job_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     j = db.get(ExportJob, job_id)
     if j is None:
         raise not_found("export")
@@ -178,7 +178,7 @@ def download_export(job_id: uuid.UUID, p: Principal = Depends(current_principal)
 
 # ----------------------------------------------------------------------------- customer reporting
 @router.get("/reports/batches")
-def shared_reports(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def shared_reports(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """Batches explicitly shared with the caller as a customer, with their decided quality summary."""
     out = []
     for pr in db.scalars(select(Project).where(Project.archived_at.is_(None))):

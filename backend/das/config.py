@@ -1,11 +1,13 @@
 """Central configuration. Every value comes from environment variables (see .env.example)."""
+import os
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=os.environ.get("DAS_ENV_FILE", ".env"), env_file_encoding="utf-8", extra="ignore")
 
     app_env: str = "development"  # development | test | production
     app_base_url: str = "http://localhost:3000"  # public origin used in magic links
@@ -32,6 +34,10 @@ class Settings(BaseSettings):
     resend_api_key: str = ""
     email_from: str = ""  # e.g. "Data Platform <login@somuchflare.com>" (a domain verified in Resend)
     resend_api_url: str = "https://api.resend.com/emails"
+    # Resend's SMTP-style settings are accepted as aliases: the SMTP password *is* the Resend API key.
+    smtp_host: str = ""
+    smtp_pass: str = ""
+    smtp_from: str = ""
 
     # Redis (cache / rate limits only - never the system of record)
     redis_url: str = "redis://127.0.0.1:56379/0"
@@ -93,6 +99,20 @@ class Settings(BaseSettings):
     otel_exporter_otlp_endpoint: str = ""  # e.g. http://otel-collector:4318 ; empty disables export
     otel_service_name: str = "das"
     metrics_enabled: bool = True
+
+    @model_validator(mode="after")
+    def _normalise(self):
+        # Supabase hands out "postgresql://..." URLs; SQLAlchemy needs the psycopg (v3) driver named explicitly.
+        for f in ("database_url", "dbos_system_database_url"):
+            v = getattr(self, f)
+            for pre in ("postgresql://", "postgres://"):
+                if v.startswith(pre):
+                    setattr(self, f, "postgresql+psycopg://" + v[len(pre):])
+        if not self.resend_api_key and self.smtp_pass and "resend" in self.smtp_host:
+            self.resend_api_key = self.smtp_pass
+        if not self.email_from and self.smtp_from:
+            self.email_from = self.smtp_from
+        return self
 
     @property
     def is_prod(self) -> bool:

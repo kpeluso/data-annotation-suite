@@ -1,11 +1,47 @@
-# Deployment (single Docker host, Tailscale-only)
+# Deployment (single host, Tailscale-only)
 
 Target: `https://data.somuchflare.com`, reachable **only** from devices on the tailnet.
 
-> **Status: prepared, not deployed.** The build machine user has no root and no Docker, cannot change DNS,
-> Tailscale policy or TLS, and could not read the existing Resend configuration. Nothing was exposed publicly.
-> The Compose stack, Caddy configuration and observability configuration in this repository are syntax-checked but
-> **have never been started**. Expect to fix small issues on first boot.
+> **Status: live on the build host WITHOUT Docker** (`scripts/prod.sh`, section "Running without Docker" below).
+> The deploying user has no root, so Docker could not be installed. The Docker Compose stack described in the rest of
+> this page is syntax-checked but **has never been started**; it is the alternative if you later prefer containers.
+
+## Running without Docker (what is live)
+
+Every process runs as the unprivileged user under a small restart loop; internal services listen on `127.0.0.1`
+only; Caddy is the single ingress and binds **only** to the Tailscale address (the script refuses any other).
+
+| Piece | Where |
+|---|---|
+| Ingress (Caddy, HTTPS) | `TAILSCALE_IP:HTTPS_PORT` (default 8443) = app + API; `TAILSCALE_IP:S3_HTTPS_PORT` (9443) = presigned uploads |
+| web 43000, api 48000, worker metrics 49101, redis 46379, nats 44222/48222, minio 49000 | `127.0.0.1` only |
+| PostgreSQL | `DATABASE_URL` (Supabase), outbound TLS |
+| Data (objects, event stream, certificates, logs) | `~/das-prod-data` (mode 700) |
+| Tools (redis, nats, minio, ffmpeg, caddy, pg_dump 17) | `~/.local/share/das-tools` |
+
+```bash
+scripts/prod.sh up | down | restart [name...] | status
+scripts/prod.sh smoke                      # end-to-end check through the real ingress (throw-away organization)
+scripts/prod.sh cli first-run --email you@example.com --org "Your org"   # owner account + sample project
+scripts/prod.sh backup ~/das-backups       # pg_dump of schemas public+dbos, incremental object mirror
+scripts/prod.sh install-boot               # @reboot crontab entry (installed on this host)
+scripts/prod.sh install-backup             # nightly 03:17 backup to ~/das-backups (installed on this host)
+```
+
+`.env` is read as data, never sourced by a shell. Besides the names in `.env.example` it accepts Supabase's plain
+`postgresql://` URL and Resend's SMTP-style names (`SMTP_HOST=smtp.resend.com`, `SMTP_PASS` = API key, `SMTP_FROM`).
+`HTTPS_PORT` defaults to 8443 because an unprivileged process cannot bind 443; to use 443 run once as root
+`setcap cap_net_bind_service=+ep ~/.local/share/das-tools/caddy/caddy` and set `HTTPS_PORT=443`.
+`TLS_MODE=cloudflare` plus `CLOUDFLARE_API_TOKEN` gives a publicly trusted certificate through DNS-01.
+
+Verified on this host: `scripts/prod.sh smoke` (sign-in session, presigned uploads through port 9443, transcode,
+authenticated HLS playback, developer endpoints hidden, logout), one backup and a restore drill of that backup into
+a scratch PostgreSQL 17. **Not verified:** a real e-mail delivery, a reboot, and reachability from a second tailnet
+device. `migrate` also locks down Supabase's auto-generated Data API: no grants to `anon`/`authenticated` on
+`public`, row-level security on every table with no policies.
+
+Choose the Supabase region closest to the host. Measured with a Sydney project from this New Jersey host: 230 ms per
+query, 5 s for an episode page.
 
 ## What listens where
 

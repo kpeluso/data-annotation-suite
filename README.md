@@ -13,7 +13,7 @@ tour, what works and what does not, and step-by-step test flows for every role.
 |---|---|
 | Application (API, worker, browser UI) | Built; backend covered by integration tests against real Postgres / NATS JetStream / Redis / MinIO / DBOS / FFmpeg |
 | Real-data validation | 7 episodes from 4 public datasets run end to end ([report](docs/dataset-validation-report.md)) |
-| Production deployment to `data.somuchflare.com` | **Prepared, not deployed** - needs the owner's Docker/DNS/Tailscale/Supabase/Resend steps ([deployment](docs/deployment.md)) |
+| Production | **Live on the tailnet without Docker** (`scripts/prod.sh`), on the host's Tailscale name with a private certificate; `data.somuchflare.com` + public certificate still need a Cloudflare token ([deployment](docs/deployment.md)) |
 | External providers (Resend, real VLM, Argus, CVAT server, Snowflake) | Adapters exist; none was exercised with a real account |
 
 ## Run it locally

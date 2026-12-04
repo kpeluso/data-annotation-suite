@@ -37,7 +37,7 @@ class InviteBody(BaseModel):
 
 
 @router.post("/orgs/{org_id}/invitations", status_code=201)
-def invite(org_id: uuid.UUID, body: InviteBody, request: Request, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def invite(org_id: uuid.UUID, body: InviteBody, request: Request, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     my_role = require_org_admin(db, p, org_id)
     if body.org_role not in ORG_ROLES or any(r not in PROJECT_ROLES for r in body.project_roles):
         raise invalid("unknown role")
@@ -71,7 +71,7 @@ def invite(org_id: uuid.UUID, body: InviteBody, request: Request, p: Principal =
 
 
 @router.get("/orgs/{org_id}/invitations")
-def list_invitations(org_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def list_invitations(org_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     require_org_admin(db, p, org_id)
     now = datetime.now(timezone.utc)
     return [{"id": str(i.id), "email": i.email, "org_role": i.org_role, "project_id": str(i.project_id) if i.project_id else None,
@@ -81,7 +81,7 @@ def list_invitations(org_id: uuid.UUID, p: Principal = Depends(current_principal
 
 
 @router.delete("/orgs/{org_id}/invitations/{inv_id}", status_code=204)
-def revoke_invitation(org_id: uuid.UUID, inv_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def revoke_invitation(org_id: uuid.UUID, inv_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     require_org_admin(db, p, org_id)
     inv = db.get(Invitation, inv_id)
     if inv is None or inv.org_id != org_id:
@@ -92,7 +92,7 @@ def revoke_invitation(org_id: uuid.UUID, inv_id: uuid.UUID, p: Principal = Depen
 
 
 @router.get("/orgs/{org_id}/members")
-def org_members(org_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def org_members(org_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     require_org_admin(db, p, org_id)
     return [{**user_json(u), "org_role": m.role, "is_active": u.is_active, "last_login_at": u.last_login_at}
             for u, m in db.execute(select(User, OrgMembership).join(OrgMembership, OrgMembership.user_id == User.id)
@@ -106,7 +106,7 @@ class OrgMemberUpdate(BaseModel):
 
 @router.patch("/orgs/{org_id}/members/{user_id}")
 def update_org_member(org_id: uuid.UUID, user_id: uuid.UUID, body: OrgMemberUpdate, p: Principal = Depends(current_principal),
-                      db: Session = Depends(get_db)):
+                      db: Session = Depends(get_db, scope="function")):
     my_role = require_org_admin(db, p, org_id)
     m = db.scalar(select(OrgMembership).where(OrgMembership.org_id == org_id, OrgMembership.user_id == user_id))
     if m is None:
@@ -143,7 +143,7 @@ def project_json(pr: Project, roles: set[str]) -> dict:
 
 
 @router.post("/orgs/{org_id}/projects", status_code=201)
-def create_project(org_id: uuid.UUID, body: ProjectBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def create_project(org_id: uuid.UUID, body: ProjectBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     require_org_admin(db, p, org_id)
     pr = Project(id=uuid.uuid4(), org_id=org_id, name=body.name.strip(), description=body.description, settings=body.settings)
     db.add(pr)
@@ -164,13 +164,13 @@ def create_project(org_id: uuid.UUID, body: ProjectBody, p: Principal = Depends(
 
 
 @router.get("/projects/{project_id}")
-def get_project_detail(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def get_project_detail(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pr, roles = get_project(db, p, project_id)
     return project_json(pr, roles)
 
 
 @router.patch("/projects/{project_id}")
-def update_project(project_id: uuid.UUID, body: ProjectBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def update_project(project_id: uuid.UUID, body: ProjectBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pr, roles = get_project(db, p, project_id, "admin")
     audit(db, actor(p), "project.updated", "project", pr.id, project_id=pr.id,
           data={"before": {"name": pr.name, "settings": pr.settings}, "after": {"name": body.name, "settings": body.settings}})
@@ -179,7 +179,7 @@ def update_project(project_id: uuid.UUID, body: ProjectBody, p: Principal = Depe
 
 
 @router.get("/projects/{project_id}/members")
-def project_members(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def project_members(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pr, _ = get_project(db, p, project_id, "admin")
     out: dict[str, dict] = {}
     for u, m in db.execute(select(User, OrgMembership).join(OrgMembership, OrgMembership.user_id == User.id).where(OrgMembership.org_id == pr.org_id)):
@@ -198,7 +198,7 @@ class RolesBody(BaseModel):
 
 @router.put("/projects/{project_id}/members/{user_id}")
 def set_project_roles(project_id: uuid.UUID, user_id: uuid.UUID, body: RolesBody, p: Principal = Depends(current_principal),
-                      db: Session = Depends(get_db)):
+                      db: Session = Depends(get_db, scope="function")):
     pr, _ = get_project(db, p, project_id, "admin")
     if any(r not in PROJECT_ROLES for r in body.roles):
         raise invalid("unknown role")
@@ -230,13 +230,13 @@ def task_json(db: Session, t: TaskDefinition) -> dict:
 
 
 @router.get("/projects/{project_id}/tasks")
-def list_tasks(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def list_tasks(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pr, _ = get_project(db, p, project_id, "admin")
     return [task_json(db, t) for t in db.scalars(select(TaskDefinition).where(TaskDefinition.project_id == pr.id).order_by(TaskDefinition.created_at))]
 
 
 @router.post("/projects/{project_id}/tasks", status_code=201)
-def create_task(project_id: uuid.UUID, body: TaskBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def create_task(project_id: uuid.UUID, body: TaskBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pr, _ = get_project(db, p, project_id, "admin")
     definition = body.definition or anno.DEFAULT_SCHEMA
     errs = anno.validate_schema_definition(definition)
@@ -253,7 +253,7 @@ def create_task(project_id: uuid.UUID, body: TaskBody, p: Principal = Depends(cu
 
 
 @router.post("/tasks/{task_id}/schemas", status_code=201)
-def new_schema_version(task_id: uuid.UUID, body: TaskBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def new_schema_version(task_id: uuid.UUID, body: TaskBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """Schemas are immutable: editing creates a new version. Existing batches keep the version they were created with."""
     t = db.get(TaskDefinition, task_id)
     if t is None:
@@ -285,13 +285,13 @@ def policy_json(db: Session, pol: QAPolicy) -> dict:
 
 
 @router.get("/projects/{project_id}/policies")
-def list_policies(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def list_policies(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pr, _ = get_project(db, p, project_id, "admin")
     return [policy_json(db, x) for x in db.scalars(select(QAPolicy).where(QAPolicy.project_id == pr.id).order_by(QAPolicy.created_at))]
 
 
 @router.post("/projects/{project_id}/policies", status_code=201)
-def create_policy(project_id: uuid.UUID, body: PolicyBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def create_policy(project_id: uuid.UUID, body: PolicyBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pr, _ = get_project(db, p, project_id, "admin")
     definition = body.definition or anno.DEFAULT_POLICY
     errs = anno.validate_policy_definition(definition)
@@ -308,7 +308,7 @@ def create_policy(project_id: uuid.UUID, body: PolicyBody, p: Principal = Depend
 
 
 @router.post("/policies/{policy_id}/versions", status_code=201)
-def new_policy_version(policy_id: uuid.UUID, body: PolicyBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def new_policy_version(policy_id: uuid.UUID, body: PolicyBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pol = db.get(QAPolicy, policy_id)
     if pol is None:
         raise not_found("policy")
@@ -349,7 +349,7 @@ def batch_json(db: Session, b: Batch, counts: bool = True) -> dict:
 
 
 @router.get("/projects/{project_id}/batches")
-def list_batches(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def list_batches(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pr, roles = get_project(db, p, project_id)
     q = select(Batch).where(Batch.project_id == pr.id).order_by(Batch.created_at.desc())
     if roles == {"customer"}:
@@ -358,7 +358,7 @@ def list_batches(project_id: uuid.UUID, p: Principal = Depends(current_principal
 
 
 @router.post("/projects/{project_id}/batches", status_code=201)
-def create_batch(project_id: uuid.UUID, body: BatchBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def create_batch(project_id: uuid.UUID, body: BatchBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pr, _ = get_project(db, p, project_id, "admin")
     task = db.get(TaskDefinition, body.task_definition_id)
     if task is None or task.project_id != pr.id or not task.current_schema_id:
@@ -377,7 +377,7 @@ def create_batch(project_id: uuid.UUID, body: BatchBody, p: Principal = Depends(
 
 
 @router.get("/batches/{batch_id}")
-def get_batch_detail(batch_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def get_batch_detail(batch_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     b, roles = get_batch(db, p, batch_id)
     out = batch_json(db, b, counts=roles != {"customer"})
     out["roles"] = sorted(roles)
@@ -386,7 +386,7 @@ def get_batch_detail(batch_id: uuid.UUID, p: Principal = Depends(current_princip
 
 
 @router.patch("/batches/{batch_id}")
-def patch_batch(batch_id: uuid.UUID, body: BatchPatch, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def patch_batch(batch_id: uuid.UUID, body: BatchPatch, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     b, _ = get_batch(db, p, batch_id, "admin")
     changes = body.model_dump(exclude_unset=True)
     if "qa_policy_id" in changes and changes["qa_policy_id"]:
@@ -405,7 +405,7 @@ def patch_batch(batch_id: uuid.UUID, body: BatchPatch, p: Principal = Depends(cu
 
 # ----------------------------------------------------------------------------- integrations & audit
 @router.get("/projects/{project_id}/integrations")
-def integrations(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def integrations(project_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """Reports which integrations are usable. Secrets live in environment variables and are never returned."""
     pr, _ = get_project(db, p, project_id, "admin")
     s = get_settings()
@@ -434,7 +434,7 @@ class IntegrationBody(BaseModel):
 
 
 @router.put("/projects/{project_id}/integrations/{kind}")
-def put_integration(project_id: uuid.UUID, kind: str, body: IntegrationBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def put_integration(project_id: uuid.UUID, kind: str, body: IntegrationBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pr, _ = get_project(db, p, project_id, "admin")
     if kind not in ("vlm", "argus", "cvat", "snowflake", "machine_review"):
         raise invalid("unknown integration")
@@ -460,7 +460,7 @@ def audit_json(db: Session, rows) -> list[dict]:
 
 @router.get("/projects/{project_id}/audit")
 def project_audit(project_id: uuid.UUID, episode_id: uuid.UUID | None = None, batch_id: uuid.UUID | None = None, action: str | None = None,
-                  before_seq: int | None = None, limit: int = 100, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+                  before_seq: int | None = None, limit: int = 100, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     pr, _ = get_project(db, p, project_id, "admin")
     q = select(AuditEvent).where(AuditEvent.project_id == pr.id)
     if episode_id:

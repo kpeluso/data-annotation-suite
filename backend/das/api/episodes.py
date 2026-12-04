@@ -40,7 +40,7 @@ def episode_json(ep: Episode) -> dict:
 
 
 @router.post("/batches/{batch_id}/episodes", status_code=201)
-def create_episode(batch_id: uuid.UUID, body: EpisodeBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def create_episode(batch_id: uuid.UUID, body: EpisodeBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     b, _ = get_batch(db, p, batch_id, "admin")
     if b.status not in ("open", "rework"):
         raise conflict(f"batch is '{b.status}'; episodes can no longer be added")
@@ -53,7 +53,7 @@ def create_episode(batch_id: uuid.UUID, body: EpisodeBody, p: Principal = Depend
 
 
 @router.get("/batches/{batch_id}/episodes")
-def list_episodes(batch_id: uuid.UUID, state: str | None = None, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def list_episodes(batch_id: uuid.UUID, state: str | None = None, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """Admins see every episode with its assignees. Other roles use /me/queue; customers see accepted results."""
     b, roles = get_batch(db, p, batch_id)
     q = select(Episode).where(Episode.batch_id == b.id).order_by(Episode.created_at, Episode.id)
@@ -80,7 +80,7 @@ def list_episodes(batch_id: uuid.UUID, state: str | None = None, p: Principal = 
 
 
 @router.get("/episodes/{episode_id}")
-def get_episode_detail(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def get_episode_detail(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, caps = get_episode(db, p, episode_id)
     out = episode_json(ep)
     out["capabilities"] = sorted(caps)
@@ -135,7 +135,7 @@ class UploadBody(BaseModel):
 
 
 @router.post("/episodes/{episode_id}/uploads", status_code=201)
-def begin_upload(episode_id: uuid.UUID, body: UploadBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def begin_upload(episode_id: uuid.UUID, body: UploadBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "admin", lock=True)
     return svc_media.begin_upload(db, ep, p.id, body.filename, body.kind, body.content_type, body.size_bytes, body.camera, body.start_offset_s)
 
@@ -149,7 +149,7 @@ def _asset(db, p, asset_id) -> tuple[MediaAsset, Episode]:
 
 
 @router.get("/uploads/{asset_id}/part-url")
-def upload_part_url(asset_id: uuid.UUID, part_number: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def upload_part_url(asset_id: uuid.UUID, part_number: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     asset, _ = _asset(db, p, asset_id)
     if not 1 <= part_number <= 10000:
         raise invalid("part_number must be between 1 and 10000")
@@ -157,14 +157,14 @@ def upload_part_url(asset_id: uuid.UUID, part_number: int, p: Principal = Depend
 
 
 @router.post("/uploads/{asset_id}/complete")
-def complete_upload(asset_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def complete_upload(asset_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     asset, ep = _asset(db, p, asset_id)
     a = svc_media.complete_upload(db, ep, asset, p.id)
     return {"asset_id": str(a.id), "status": a.status, "size_bytes": a.size_bytes}
 
 
 @router.post("/uploads/{asset_id}/discard")
-def discard_upload(asset_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def discard_upload(asset_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     asset, _ = _asset(db, p, asset_id)
     ep, _ = get_episode(db, p, asset.episode_id, "admin", lock=True)
     svc_media.discard_asset(db, ep, asset, p.id)
@@ -172,7 +172,7 @@ def discard_upload(asset_id: uuid.UUID, p: Principal = Depends(current_principal
 
 
 @router.post("/episodes/{episode_id}/ingest", status_code=202)
-def finalize_ingest(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def finalize_ingest(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "admin", lock=True)
     svc_media.finalize_ingest(db, ep, actor(p))
     return {"state": ep.state, "message": "ingestion started; the episode becomes 'ready' when media processing finishes"}
@@ -219,7 +219,7 @@ def assign_episode(db: Session, ep: Episode, body: AssignBody, act: Actor) -> No
 
 
 @router.post("/episodes/{episode_id}/assign")
-def assign(episode_id: uuid.UUID, body: AssignBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def assign(episode_id: uuid.UUID, body: AssignBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "admin", lock=True)
     assign_episode(db, ep, body, actor(p))
     return {"state": ep.state}
@@ -232,7 +232,7 @@ class BulkAssignBody(BaseModel):
 
 
 @router.post("/batches/{batch_id}/assign")
-def bulk_assign(batch_id: uuid.UUID, body: BulkAssignBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def bulk_assign(batch_id: uuid.UUID, body: BulkAssignBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """Round-robin assignment. A reviewer is never paired with an episode they annotate."""
     b, _ = get_batch(db, p, batch_id, "admin")
     eps = list(db.scalars(select(Episode).where(Episode.batch_id == b.id, Episode.state.in_(("ready", "assigned"))).order_by(Episode.created_at, Episode.id).with_for_update()))
@@ -255,7 +255,7 @@ def bulk_assign(batch_id: uuid.UUID, body: BulkAssignBody, p: Principal = Depend
 
 
 @router.get("/me/queue")
-def my_queue(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def my_queue(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """Everything waiting for the signed-in user, grouped by role."""
     def rows(eps):
         eps = list(eps)
@@ -276,7 +276,7 @@ def my_queue(p: Principal = Depends(current_principal), db: Session = Depends(ge
 
 
 @router.get("/episodes/{episode_id}/telemetry")
-def telemetry(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def telemetry(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id)
     return [{"id": str(s.id), "name": s.name, "kind": s.kind, "shape": s.shape, "rate_hz": s.rate_hz, "channels": s.channels,
              "preview": s.preview, "stats": s.stats} for s in db.scalars(select(SensorStream).where(SensorStream.episode_id == ep.id).order_by(SensorStream.name))]
@@ -288,7 +288,7 @@ SAFE_PATH = re.compile(r"^(master\.m3u8|poster\.jpg|\d{2,4}p/(index\.m3u8|seg_\d
 
 @router.get("/episodes/{episode_id}/streams/{stream_id}/hls/{path:path}")
 def media_gateway(episode_id: uuid.UUID, stream_id: uuid.UUID, path: str, request: Request,
-                  p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+                  p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """Authenticated, authorized streaming of derived media. The bucket is never public and object keys are
     built server-side from ids the caller is authorized for - a guessed URL for another project returns 404."""
     ep, _ = get_episode(db, p, episode_id)

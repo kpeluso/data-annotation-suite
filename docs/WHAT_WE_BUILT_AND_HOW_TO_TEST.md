@@ -160,7 +160,7 @@ Engineering view: [architecture](architecture.md).
 
 ## 5. Getting in
 
-### Today: on the build machine (the only place it runs)
+### Development copy on the build machine (demo accounts)
 
 Preconditions: shell access to the machine, the project folder.
 
@@ -178,14 +178,20 @@ Expected: you land on **My work** with your name top-right. Demo accounts: `owne
 > the scenarios below, create a **New batch** in the demo project and upload fresh episodes, or wipe `./dev-data`
 > (deletes only this project's local dev data) and run `scripts/dev.sh up` again.
 
-### Later: production (after the owner's checklist is done)
+### Production (live on the tailnet, no Docker)
 
 1. Install Tailscale on your device and join the tailnet.
-2. Open `https://data.somuchflare.com`.
-3. Enter your e-mail, press **Email me a sign-in link**, open the e-mail, press **Sign in**. Links work once and
-   expire after 15 minutes. You must have been invited by an admin first.
+2. On the server, once: `scripts/prod.sh cli first-run --email <you> --org "<name>"` (owner account + a sample
+   project with three generated episodes).
+3. Open the address printed by `scripts/prod.sh up` (see [deployment](deployment.md)).
+4. Enter your e-mail, press **Email me a sign-in link**, open the e-mail, press **Sign in**. Links work once and
+   expire after 15 minutes. Other people must be invited by an admin first.
 
-**This path has not been tested** - see [deployment](deployment.md).
+There are no `@demo.test` accounts and no dev mailbox in production: each role needs a real address (plus-addresses
+work). A tickable version of the scenarios in section 7, written for production, is `docs/manual-test-paths.html`.
+
+Tested: everything except the e-mail itself (`scripts/prod.sh smoke` signs in with a session created on the server).
+**Sending a real sign-in e-mail has not been tested.**
 
 ## 6. Role walkthroughs
 

@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Annotation Suite Manual Test Paths</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a lab run-sheet. Sticky progress strip, one numbered path per panel, steps as tickable rows
+   with the expected result beside each action. */
+:root {
+  --paper: #f4f5f2;
+  --panel: #ffffff;
+  --ink: #1b2422;
+  --muted: #5d6a66;
+  --line: #d5dad6;
+  --accent: #0b6e63;
+  --accent-soft: #dcefeb;
+  --warn: #a15c00;
+  --warn-soft: #fbefd9;
+  --code: #eceeea;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #131917; --panel: #1b2321; --ink: #e6ece9; --muted: #97a5a0; --line: #2f3b38;
+    --accent: #5fc9b9; --accent-soft: #1d3833; --warn: #e6ab52; --warn-soft: #3a2d15; --code: #232d2a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #131917; --panel: #1b2321; --ink: #e6ece9; --muted: #97a5a0; --line: #2f3b38;
+  --accent: #5fc9b9; --accent-soft: #1d3833; --warn: #e6ab52; --warn-soft: #3a2d15; --code: #232d2a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--body); }
+.wrap { max-width: 920px; margin: 0 auto; padding: 0 20px 80px; display: flex; flex-direction: column; gap: 22px; }
+header.top { padding: 34px 0 4px; display: flex; flex-direction: column; gap: 10px; }
+h1 { font: 600 34px/1.1 var(--display); letter-spacing: .01em; margin: 0; text-wrap: balance; }
+.lede { color: var(--muted); max-width: 66ch; margin: 0; }
+.strip { position: sticky; top: 0; z-index: 5; background: var(--paper); border-bottom: 1px solid var(--line); padding: 10px 0; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.strip a { font: 500 13px var(--mono); color: var(--ink); text-decoration: none; padding: 3px 8px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); }
+.strip a:hover, .strip a:focus-visible { border-color: var(--accent); outline: none; }
+.strip a.done { background: var(--accent-soft); border-color: var(--accent); }
+.strip .count { margin-left: auto; font: 500 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 60px; }
+h2 { font: 600 22px/1.2 var(--display); margin: 0; display: flex; gap: 12px; align-items: baseline; text-wrap: balance; }
+h2 .n { font: 500 13px var(--mono); color: var(--accent); border: 1px solid var(--accent); border-radius: 3px; padding: 1px 7px; flex: none; }
+h3 { font: 600 13px var(--body); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 6px 0 0; }
+p { margin: 0; max-width: 70ch; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 14px; color: var(--muted); }
+.meta b { color: var(--ink); font-weight: 500; }
+ol.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+ol.steps li { display: grid; grid-template-columns: 26px 1fr 1fr; gap: 4px 14px; padding: 10px 0; border-bottom: 1px solid var(--line); align-items: start; }
+ol.steps input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
+ol.steps input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+ol.steps .do { font-weight: 500; }
+ol.steps .see { color: var(--muted); }
+ol.steps .see::before { content: "Expect  "; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+ol.steps li.checked .do, ol.steps li.checked .see { opacity: .55; }
+.who { font: 500 12px var(--mono); background: var(--code); border-radius: 3px; padding: 1px 6px; white-space: nowrap; }
+.new { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--warn); background: var(--warn-soft); border-radius: 3px; padding: 1px 6px; white-space: nowrap; }
+code, kbd { font: 14px var(--mono); background: var(--code); border-radius: 3px; padding: 1px 5px; overflow-wrap: anywhere; }
+pre { font: 14px/1.5 var(--mono); background: var(--code); border-radius: 4px; padding: 12px 14px; margin: 0; overflow-x: auto; }
+ul.plain { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; max-width: 72ch; }
+.note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 10px 14px; border-radius: 0 4px 4px 0; }
+.note p { max-width: none; }
+a { color: var(--accent); }
+footer { color: var(--muted); font-size: 14px; }
+@media (max-width: 640px) {
+  ol.steps li { grid-template-columns: 26px 1fr; }
+  ol.steps .see { grid-column: 2; }
+  section { padding: 18px 16px; }
+  h1 { font-size: 28px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <h1>Annotation Suite: manual test paths</h1>
+  <p class="lede">Seven paths that exercise the whole product by hand, on the live site. Tick steps as you go; ticks are remembered in this browser only. Steps tagged <span class="new">first time by hand</span> are covered by automated tests but nobody has clicked that button in a browser yet, so they are the ones most likely to surprise you.</p>
+</header>
+
+<nav class="strip" aria-label="Paths">
+  <a href="#setup">Setup</a><a href="#p1">1 Core loop</a><a href="#p2">2 Disagreement</a><a href="#p3">3 Machine review</a><a href="#p4">4 Media</a><a href="#p5">5 Quality gate</a><a href="#p6">6 Export</a><a href="#p7">7 Security</a>
+  <span class="count" id="count">0 / 0 steps</span>
+</nav>
+
+<section id="setup">
+  <h2><span class="n">Setup</span>Before the first path</h2>
+  <div class="meta"><span><b>Site today:</b> <code>https://levels-prod.tail26d56a.ts.net:8443</code></span><span><b>Reachable from:</b> devices on your tailnet only</span></div>
+  <div class="note"><p><b>Two things you will notice until they are fixed.</b> Pages take several seconds to load because the database is in Sydney and the server is in New Jersey. The browser shows a certificate warning because the site uses a private certificate until a Cloudflare token is supplied. Neither changes what the steps below should do.</p></div>
+  <ol class="steps">
+    <li><input type="checkbox" id="s1"><label class="do" for="s1">On the server, create your owner account and a sample project with three ready-made episodes:<br><code>scripts/prod.sh cli first-run --email YOUR_EMAIL --org "YOUR ORG NAME"</code></label><span class="see">Prints an organization id and the site address. The three episodes finish processing about a minute later.</span></li>
+    <li><input type="checkbox" id="s2"><label class="do" for="s2">Open the site address on a tailnet device. Accept the certificate warning. Then open the same host on port <code>9443</code> once and accept the warning there too.</label><span class="see">Port 8443 shows the sign-in page. Port 9443 shows a short XML "Access Denied" message, which is correct: it is the upload endpoint and only needs its certificate accepted.</span></li>
+    <li><input type="checkbox" id="s3"><label class="do" for="s3">Enter your email and request a sign-in link. Open the link from your inbox.</label><span class="see">Email arrives from your Resend sender within a minute. The link signs you in once and expires after 15 minutes. This is the first real email the system has sent.</span></li>
+    <li><input type="checkbox" id="s4"><label class="do" for="s4"><b>Admin &rarr; Members &amp; roles &rarr; Invite by email.</b> Invite three more addresses you can read, one per role: annotator, reviewer, adjudicator. Gmail-style plus addresses work (<code>you+annotator@…</code>).</label><span class="see">Each invitation is listed as pending and each address receives an email. The system refuses to let one person annotate and review the same episode, which is why you need separate accounts.</span></li>
+    <li><input type="checkbox" id="s5"><label class="do" for="s5">Open each invitation in a separate browser profile or private window so you can stay signed in as all four people.</label><span class="see">Each account lands on <b>My work</b> with empty queues.</span></li>
+  </ol>
+</section>
+
+<section id="p1">
+  <h2><span class="n">Path 1</span>Core loop: annotate, blind review, approve</h2>
+  <div class="meta"><span><b>Needs:</b> sample batch A, one Ready episode</span><span><b>About:</b> 10 minutes</span></div>
+  <ol class="steps">
+    <li><input type="checkbox" id="a1"><label class="do" for="a1"><span class="who">owner</span> Projects &rarr; sample project &rarr; Sample batch A &rarr; <b>Assign</b> on episode 001. Pick the annotator and the reviewer.</label><span class="see">State becomes Assigned. Choosing the same person for both roles is refused.</span></li>
+    <li><input type="checkbox" id="a2"><label class="do" for="a2"><span class="who">annotator</span> My work &rarr; open the episode &rarr; <b>Annotate</b>. Press <kbd>Space</kbd>.</label><span class="see">Both cameras play together. The sync read-out stays within a few tens of milliseconds.</span></li>
+    <li><input type="checkbox" id="a3"><label class="do" for="a3"><span class="who">annotator</span> Drag on the Actions lane to draw two or three segments and give each a label. On the Episode tab set Task outcome to <b>success</b> and Usable for training.</label><span class="see">The header shows Saving, then Saved with a time. Reloading the page keeps your work.</span></li>
+    <li><input type="checkbox" id="a4"><label class="do" for="a4"><span class="who">annotator</span> Open the Validation tab, fix anything listed, then <b>Submit for review</b>.</label><span class="see">The episode leaves your queue. If something is invalid you get the list and nothing is submitted.</span></li>
+    <li><input type="checkbox" id="a5"><label class="do" for="a5"><span class="who">reviewer</span> My work &rarr; open &rarr; <b>Review</b>.</label><span class="see">Blind phase: video and telemetry only, with a notice that the annotation is hidden.</span></li>
+    <li><input type="checkbox" id="a6"><label class="do" for="a6"><span class="who">reviewer</span> Answer the episode fields with the same outcome (<b>success</b>) and submit the independent pass.</label><span class="see">The final phase opens with Compare, Annotation and Machine tabs. Compare shows no label difference.</span></li>
+    <li><input type="checkbox" id="a7"><label class="do" for="a7"><span class="who">reviewer</span> Choose verdict <b>approve</b> and <b>Submit review</b>.</label><span class="see">Episode becomes Approved.</span></li>
+    <li><input type="checkbox" id="a8"><label class="do" for="a8"><span class="who">owner</span> Open the episode page. Look at Revisions and State timeline.</label><span class="see">Revision 1 is submitted with a content hash. The timeline reads annotating, submitted, independent review, approved, each with who and when.</span></li>
+  </ol>
+</section>
+
+<section id="p2">
+  <h2><span class="n">Path 2</span>Disagreement goes to the adjudicator</h2>
+  <div class="meta"><span><b>Needs:</b> episode 002, Ready</span><span><b>Proves:</b> a blind disagreement cannot be approved silently</span></div>
+  <ol class="steps">
+    <li><input type="checkbox" id="b1"><label class="do" for="b1"><span class="who">owner</span> Assign episode 002. <span class="who">annotator</span> Label it with Task outcome <b>success</b> and submit.</label><span class="see">Episode moves to review.</span></li>
+    <li><input type="checkbox" id="b2"><label class="do" for="b2"><span class="who">reviewer</span> In the blind pass set Task outcome to <b>partial</b>. Submit, then give verdict <b>approve</b> anyway.</label><span class="see">Episode goes to <b>Adjudication</b>, not Approved, with reason Label disagreement.</span></li>
+    <li><input type="checkbox" id="b3"><label class="do" for="b3"><span class="who">adjudicator</span> My work &rarr; open &rarr; <b>Adjudicate</b>. Click a difference on the Dispute tab.</label><span class="see">Two stacked timelines, annotator above reviewer, with one playhead. The video seeks to the difference.</span></li>
+    <li><input type="checkbox" id="b4"><label class="do" for="b4"><span class="who">adjudicator</span> Decision tab &rarr; <b>Accept annotator</b>. Try to confirm with a rationale shorter than 10 characters, then write a real one.</label><span class="see">The short rationale is refused. With a real one the episode becomes Approved.</span></li>
+    <li><input type="checkbox" id="b5"><label class="do" for="b5"><span class="who">owner</span> Batch &rarr; <b>Audit</b>.</label><span class="see">Entries <code>review.blind_recorded</code>, <code>review.final_recorded</code>, a transition to adjudication, and <code>adjudication.resolved</code> carrying your rationale.</span></li>
+    <li><input type="checkbox" id="b6"><label class="do" for="b6"><span class="new">first time by hand</span> Repeat on another episode and choose <b>Corrected…</b> in the Decision tab: edit the annotation, then submit.</label><span class="see">A new revision authored by the adjudicator becomes the approved one. The annotator's original revision is still listed, unchanged.</span></li>
+  </ol>
+</section>
+
+<section id="p3">
+  <h2><span class="n">Path 3</span>Machine review disagrees with the human</h2>
+  <div class="meta"><span><b>Needs:</b> episode 003, Ready</span><span><b>Uses:</b> the built-in mock reviewer, no paid model</span></div>
+  <ol class="steps">
+    <li><input type="checkbox" id="c1"><label class="do" for="c1"><span class="who">annotator</span> Label the episode and add a caption whose text ends with <code>[mock:critical]</code>. Submit.</label><span class="see">Submission succeeds. Automated reviewers run in the background within a few seconds.</span></li>
+    <li><input type="checkbox" id="c2"><label class="do" for="c2"><span class="who">reviewer</span> Do the blind pass with the same answers as the annotator. Open the <b>Machine</b> tab.</label><span class="see">Two machine reviews. The deterministic one approves or lists telemetry findings. The one from provider <code>mock</code> rejects with one critical finding that points at your caption and shows model, version and rubric.</span></li>
+    <li><input type="checkbox" id="c3"><label class="do" for="c3"><span class="who">reviewer</span> Approve anyway.</label><span class="see">Episode goes to Adjudication with reason Human-machine conflict. The annotation itself is untouched: machine output is advice, never an edit.</span></li>
+    <li><input type="checkbox" id="c4"><label class="do" for="c4"><span class="who">owner</span> Admin &rarr; <b>Integrations</b>.</label><span class="see">Email mode is Resend. VLM reviewer and Argus say not available and give the reason (no credentials). Nothing else is affected.</span></li>
+  </ol>
+</section>
+
+<section id="p4">
+  <h2><span class="n">Path 4</span>Media: upload, playback, and a broken file</h2>
+  <div class="meta"><span><b>Needs:</b> two short MP4 clips on your computer, plus any text file renamed to <code>broken.mp4</code></span></div>
+  <ol class="steps">
+    <li><input type="checkbox" id="d1"><label class="do" for="d1"><span class="who">owner</span> Sample project &rarr; <b>New batch</b>, name it, Create batch.</label><span class="see">Batch appears with status Open.</span></li>
+    <li><input type="checkbox" id="d2"><label class="do" for="d2"><span class="who">owner</span> Episodes tab &rarr; drop both clips, name the cameras <code>front</code> and <code>wrist</code> &rarr; <b>Create, upload and ingest</b>.</label><span class="see">Progress bars, then Validating, then Ready. If the upload fails immediately, you skipped accepting the certificate on port 9443 (Setup step 2).</span></li>
+    <li><input type="checkbox" id="d3"><label class="do" for="d3"><span class="who">owner</span> Open the episode page &rarr; Media &amp; metadata.</label><span class="see">Each camera lists resolution, frame rate and duration, and the original file with its SHA-256.</span></li>
+    <li><input type="checkbox" id="d4"><label class="do" for="d4"><span class="who">owner</span> Create another episode and upload <code>broken.mp4</code>.</label><span class="see">Ingest failed, with a message that the file is not a readable video and what to do next.</span></li>
+    <li><input type="checkbox" id="d5"><label class="do" for="d5"><span class="new">first time by hand</span> Press <b>Discard this upload</b>, add a good clip with Add media, then <b>Retry ingestion</b>.</label><span class="see">Episode becomes Ready. The discarded file no longer blocks it.</span></li>
+    <li><input type="checkbox" id="d6"><label class="do" for="d6">Upload the largest robot video you realistically expect to use.</label><span class="see">Completes and plays. Files above a few hundred megabytes have never been tried; note how long processing takes.</span></li>
+  </ol>
+</section>
+
+<section id="p5">
+  <h2><span class="n">Path 5</span>Batch quality gate: one pass, one fail</h2>
+  <div class="meta"><span><b>Default thresholds:</b> pass rate ≥ 90 %, indeterminate ≤ 10 %, critical defects = 0, human review coverage = 100 %</span></div>
+  <h3>Passing batch</h3>
+  <ol class="steps">
+    <li><input type="checkbox" id="e1"><label class="do" for="e1"><span class="who">owner</span> With every episode of Sample batch A approved (paths 1 to 3, after the adjudicator resolves them), open <b>QA dashboard</b> &rarr; <b>Run quality gate</b>.</label><span class="see">Every check passes and the recommendation is Accept. If an episode is still in progress the run is refused and the blocker is named.</span></li>
+    <li><input type="checkbox" id="e2"><label class="do" for="e2"><b>Verify reproducibility</b>, then <b>Accept</b>.</label><span class="see">Result says reproduced. Batch status becomes Accepted.</span></li>
+  </ol>
+  <h3>Failing batch</h3>
+  <ol class="steps">
+    <li><input type="checkbox" id="e3"><label class="do" for="e3">In a new batch of two episodes, approve one normally. For the other, the reviewer picks verdict <b>uncertain</b> and the adjudicator decides <b>Indeterminate</b>.</label><span class="see">One Approved, one Indeterminate.</span></li>
+    <li><input type="checkbox" id="e4"><label class="do" for="e4"><span class="who">owner</span> <b>Run quality gate</b>.</label><span class="see">Episode pass rate 50 % fails. Indeterminate rate 50 % fails. Recommendation is Rework.</span></li>
+    <li><input type="checkbox" id="e5"><label class="do" for="e5">Try <b>Accept</b> with no rationale.</label><span class="see">Refused: an override needs a written rationale.</span></li>
+    <li><input type="checkbox" id="e6"><label class="do" for="e6"><span class="new">first time by hand</span> Choose <b>Rework</b>, tick the episode to redo, give a rationale, confirm.</label><span class="see">Batch status Rework. The ticked episode is back in the annotator's queue with the reviewer's feedback. The failed result stays in Result history.</span></li>
+    <li><input type="checkbox" id="e7"><label class="do" for="e7"><span class="new">first time by hand</span> Admin &rarr; QA policies &rarr; <b>New version…</b>, change one threshold, save. Try an invalid definition too.</label><span class="see">The invalid one is rejected with reasons. The valid one becomes current, and the old version stays listed. Earlier gate results still reproduce against the version they used.</span></li>
+  </ol>
+</section>
+
+<section id="p6">
+  <h2><span class="n">Path 6</span>Export and the customer's view</h2>
+  <div class="meta"><span><b>Needs:</b> the accepted batch from path 5, plus one more address invited with the customer role</span></div>
+  <ol class="steps">
+    <li><input type="checkbox" id="f1"><label class="do" for="f1"><span class="who">owner</span> Accepted batch &rarr; <b>Exports</b> &rarr; Request export. Download when it says done and unpack it.</label><span class="see">The archive holds <code>manifest.json</code>, <code>episodes.jsonl</code>, <code>annotations/items.parquet</code>, <code>annotations/episode_labels.parquet</code>, a <code>lerobot/</code> folder and <code>audit.jsonl</code>. The adjudicated episode from path 2 shows outcome success.</span></li>
+    <li><input type="checkbox" id="f2"><label class="do" for="f2"><span class="who">owner</span> <b>Sharing</b> &rarr; turn on Share this batch with customers. Leave downloads off.</label><span class="see">Saved.</span></li>
+    <li><input type="checkbox" id="f3"><label class="do" for="f3"><span class="who">customer</span> Sign in &rarr; <b>Reports</b> &rarr; open the report, then an episode.</label><span class="see">Gate outcome and headline metrics only, with no per-annotator or per-reviewer detail. The episode plays with its approved annotation, read-only. There is no export button.</span></li>
+    <li><input type="checkbox" id="f4"><label class="do" for="f4"><span class="who">customer</span> Paste the address of a batch that is not shared.</label><span class="see">Not found.</span></li>
+  </ol>
+</section>
+
+<section id="p7">
+  <h2><span class="n">Path 7</span>Security checks</h2>
+  <div class="meta"><span><b>Proves:</b> the site is private and sessions behave</span></div>
+  <ol class="steps">
+    <li><input type="checkbox" id="g1"><label class="do" for="g1">Turn Tailscale off on your phone or laptop and open the site address.</label><span class="see">It does not load at all. This is the one check nobody but you can make.</span></li>
+    <li><input type="checkbox" id="g2"><label class="do" for="g2">Open a sign-in link a second time.</label><span class="see">Refused: each link works once.</span></li>
+    <li><input type="checkbox" id="g3"><label class="do" for="g3">Request a sign-in link for an address that has no account.</label><span class="see">The same neutral message as for a real account, and no email is sent.</span></li>
+    <li><input type="checkbox" id="g4"><label class="do" for="g4">Copy a video address (ends in <code>.m3u8</code>) from the browser's network panel and open it in a private window.</label><span class="see">Refused without a session.</span></li>
+    <li><input type="checkbox" id="g5"><label class="do" for="g5"><span class="who">annotator</span> Paste the address of the Admin page, or of an episode assigned to nobody.</label><span class="see">Forbidden or Not found. The annotator cannot see the batch audit or the QA dashboard.</span></li>
+    <li><input type="checkbox" id="g6"><label class="do" for="g6">Sign out, then press the browser's Back button.</label><span class="see">Any action sends you to the sign-in page.</span></li>
+    <li><input type="checkbox" id="g7"><label class="do" for="g7"><span class="new">first time by hand</span> <span class="who">owner</span> Admin &rarr; Members &amp; roles: revoke a pending invitation, then open its link.</label><span class="see">The link no longer grants access.</span></li>
+  </ol>
+</section>
+
+<section id="report">
+  <h2><span class="n">After</span>When something does not match</h2>
+  <ul class="plain">
+    <li>Note the path and step number, the account you were signed in as, and the time. Every request is logged with a correlation id, so that is enough to find it.</li>
+    <li>On the server, <code>scripts/prod.sh status</code> shows whether each process is up, and logs are in <code>~/das-prod-data/logs</code>.</li>
+    <li>An episode stuck in Validating for more than a few minutes usually means the worker is busy or down. It processes one video at a time by design.</li>
+    <li>The longer guide with background, role walkthroughs and troubleshooting is <code>docs/WHAT_WE_BUILT_AND_HOW_TO_TEST.md</code> in the repository.</li>
+  </ul>
+</section>
+<footer>Ticks are stored in this browser only and are not shared with anyone else who opens the page.</footer>
+</div>
+<script>
+(function () {
+  var KEY = 'das-test-paths-v1', state = {};
+  try { state = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { state = {}; }
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('ol.steps input[type=checkbox]'));
+  function refresh() {
+    var done = 0;
+    boxes.forEach(function (b) { b.closest('li').classList.toggle('checked', b.checked); if (b.checked) done++; });
+    document.getElementById('count').textContent = done + ' / ' + boxes.length + ' steps';
+    document.querySelectorAll('.strip a').forEach(function (a) {
+      var sec = document.querySelector(a.getAttribute('href'));
+      var bs = sec ? sec.querySelectorAll('input[type=checkbox]') : [];
+      var all = bs.length > 0 && Array.prototype.every.call(bs, function (b) { return b.checked; });
+      a.classList.toggle('done', all);
+    });
+  }
+  boxes.forEach(function (b) {
+    b.checked = !!state[b.id];
+    b.addEventListener('change', function () {
+      state[b.id] = b.checked;
+      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+      refresh();
+    });
+  });
+  refresh();
+})();
+</script>
+</body>
+</html>

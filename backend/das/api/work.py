@@ -56,14 +56,14 @@ def reviews_for(db: Session, revision_id, *, human: bool = True, machine: bool =
 
 # ----------------------------------------------------------------------------- annotator
 @router.post("/episodes/{episode_id}/annotation/start")
-def start(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def start(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "annotate", lock=True)
     draft = svc_annotation.start_work(db, ep, p.id)
     return {"state": ep.state, "draft": rev_json(draft)}
 
 
 @router.get("/episodes/{episode_id}/annotation")
-def get_annotation(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def get_annotation(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """What is returned depends on the caller's role. A reviewer who has not yet submitted their independent
     pass gets no annotation content at all (blind review is enforced here, not in the UI)."""
     ep, caps = get_episode(db, p, episode_id)
@@ -100,21 +100,21 @@ class DraftBody(BaseModel):
 
 
 @router.put("/episodes/{episode_id}/annotation/draft")
-def save_draft(episode_id: uuid.UUID, body: DraftBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def save_draft(episode_id: uuid.UUID, body: DraftBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "annotate")
     draft, issues = svc_annotation.save_draft(db, ep, p.id, body.payload, body.base_seq)
     return {"autosave_seq": draft.autosave_seq, "saved_at": draft.updated_at, "issues": issues}
 
 
 @router.post("/episodes/{episode_id}/annotation/submit")
-def submit(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def submit(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "annotate", lock=True)
     rev = svc_annotation.submit(db, ep, p.id)
     return {"state": ep.state, "revision": rev_json(rev, payload=False)}
 
 
 @router.get("/episodes/{episode_id}/revisions")
-def revisions(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def revisions(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """Full revision history (every submission is preserved)."""
     ep, caps = get_episode(db, p, episode_id, "admin", "adjudicate", "annotate")
     if "review" in caps and svc_review.is_blinded(db, ep, p.id):
@@ -124,7 +124,7 @@ def revisions(episode_id: uuid.UUID, p: Principal = Depends(current_principal), 
 
 # ----------------------------------------------------------------------------- reviewer
 @router.get("/episodes/{episode_id}/review")
-def review_workspace(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def review_workspace(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "review")
     asg = svc_review.my_review_assignment(db, ep, p.id)
     schema = svc_annotation.schema_for(db, ep)
@@ -154,7 +154,7 @@ class BlindBody(BaseModel):
 
 
 @router.post("/episodes/{episode_id}/review/blind")
-def review_blind(episode_id: uuid.UUID, body: BlindBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def review_blind(episode_id: uuid.UUID, body: BlindBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "review", lock=True)
     sub = svc_review.submit_blind(db, ep, p.id, body.payload)
     return {"submission_id": str(sub.id), "phase": "final"}
@@ -168,14 +168,14 @@ class FinalBody(BaseModel):
 
 
 @router.post("/episodes/{episode_id}/review/final", status_code=202)
-def review_final(episode_id: uuid.UUID, body: FinalBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def review_final(episode_id: uuid.UUID, body: FinalBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "review", lock=True)
     sub = svc_review.submit_final(db, ep, p.id, body.verdict, body.summary, body.findings, body.confidence)
     return {"submission_id": str(sub.id), "message": "review recorded; the episode is being routed"}
 
 
 @router.get("/episodes/{episode_id}/reviews")
-def all_reviews(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def all_reviews(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "admin", "adjudicate")
     return [review_json(db, s) for s in db.scalars(select(ReviewSubmission).where(ReviewSubmission.episode_id == ep.id).order_by(ReviewSubmission.created_at))]
 
@@ -197,7 +197,7 @@ def adjudication_json(db: Session, ep: Episode, adj: Adjudication, full: bool = 
 
 
 @router.get("/episodes/{episode_id}/adjudication")
-def adjudication_workspace(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def adjudication_workspace(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "adjudicate", "admin")
     adjs = list(db.scalars(select(Adjudication).where(Adjudication.episode_id == ep.id).order_by(Adjudication.created_at.desc())))
     open_adj = next((a for a in adjs if a.status == "open"), None)
@@ -215,7 +215,7 @@ class ResolveBody(BaseModel):
 
 
 @router.post("/episodes/{episode_id}/adjudication/resolve")
-def resolve(episode_id: uuid.UUID, body: ResolveBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def resolve(episode_id: uuid.UUID, body: ResolveBody, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     ep, _ = get_episode(db, p, episode_id, "adjudicate", lock=True)
     adj = db.scalar(select(Adjudication).where(Adjudication.episode_id == ep.id, Adjudication.status == "open").with_for_update())
     if adj is None:

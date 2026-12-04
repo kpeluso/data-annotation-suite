@@ -42,6 +42,7 @@ def session_scope():
 
 
 def get_db():
-    """FastAPI dependency. One transaction per request; committed when the handler returns."""
+    """FastAPI dependency. One transaction per request. Used with scope="function" so the commit happens BEFORE the
+    response is sent: a client that gets a success reply can immediately read its own write, and a failed commit is an error reply."""
     with session_scope() as db:
         yield db
