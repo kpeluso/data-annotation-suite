@@ -79,6 +79,17 @@ class Settings(BaseSettings):
     vlm_model: str = ""
     vlm_base_url: str = ""
     vlm_max_frames: int = 8
+    # Meta SAM 3.1 (segmentation / tracking). The key alone makes the "sam" reviewer and box pre-annotation available;
+    # a project opts in through its settings (see docs/integrations.md). $0.20 per 1,000 video frames.
+    meta_api_key: str = ""
+    sam_base_url: str = "https://api.meta.ai/v1"
+    sam_model: str = "sam-3.1"
+    sam_proxy_fps: float = 2.0          # frames per second actually sent (and billed)
+    sam_proxy_width: int = 640
+    sam_max_frames: int = 300           # per request; longer clips are sampled more sparsely
+    sam_item_interval_s: float = 1.0    # one suggested box per object per this many seconds
+    sam_max_spend_usd: float = 15.0     # local hard stop, counted in the ledger file
+    sam_ledger_path: str = ""           # default: <WORK_DIR>/sam-usage.jsonl
     # Shortcut: an OpenRouter key alone switches the VLM reviewer on (OpenAI-compatible endpoint, Claude by default).
     openrouter_api_key: str = ""
     argus_base_url: str = ""

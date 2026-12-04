@@ -159,6 +159,7 @@ case "${1:-}" in
     line="17 3 * * * $ROOT/scripts/prod.sh backup $HOME/das-backups >>$DATA/logs/backup.log 2>&1"
     ( crontab -l 2>/dev/null | grep -vF "scripts/prod.sh backup" || true; echo "$line" ) | crontab -
     echo "installed: $line";;
+  py) shift; cd "$ROOT/backend"; exec "$PY" "$@";;
   cli) shift; cd "$ROOT/backend"; exec "$PY" -m das.cli "$@";;
   install-boot)
     line="@reboot sleep 20; $ROOT/scripts/prod.sh up >>$DATA/logs/boot.log 2>&1"

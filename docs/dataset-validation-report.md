@@ -10,10 +10,10 @@ Run date: 2026-12-02. Everything below was actually executed on the build machin
 | DROID (raw 1.0.1) | **Tested** - 3 cameras + robot telemetry | 1 | 86,695,121 |
 | BridgeData V2 (raw) | **Tested** - image frames + language instruction | 1 | 2,330,113 |
 | robomimic (Lift, PH, low-dim) | **Tested** - telemetry only; a proxy video had to be rendered | 3 | 21,084,088 |
-| Poseidon / PSDN samples | **Skipped** - samples are gated (login + accepting terms we could not read) | 0 | 0 (listing only) |
+| Poseidon / PSDN preview samples (4 sets) | **Imported for private review** after the owner accepted the terms (2026-12-04): video only | 11 | 252,369,206 |
 | RH20T | **Metadata only**, as planned - nothing downloaded | 0 | 0 (web pages only) |
 | Research overhead (dataset cards, file listings, HEAD requests, all datasets) | | | 1,277,096 |
-| **Total** | | **7 episodes** | **113,735,539 B = 9.5 % of the 1,200,000,000 B ceiling** |
+| **Total** | | **18 episodes** | **366,104,745 B = 30.5 % of the 1,200,000,000 B ceiling** |
 
 - Largest single dataset: DROID, 86.7 MB (limit 500 MB). No dataset exceeded 3 episodes.
 - No paid access, no GPU, no model training, no paid inference. Automated review used only the deterministic
@@ -142,13 +142,26 @@ Gaps found
   much larger) are handled by the same adapter code path but were **not** downloaded or tested.
 - Simulator state (`states`, `model_file`) is ignored.
 
-### 5. Poseidon / PSDN - skipped
+### 5. Poseidon / PSDN preview samples - imported for private review
 
-The public sample repositories (`psdn-ai/*-samples` on Hugging Face) are gated: file listings are visible, but the
-terms file and all data return 401 without logging in and accepting conditions. We could not read the terms, so we
-did not accept them on the owner's behalf. The samples are plain MP4 clips with a `metadata.jsonl`; once legally
-obtained, they fit the `mp4_json` adapter (one small side-car per clip). **Owner action** if wanted: log in to
-Hugging Face, read and accept the terms, download the 5 MB robotic-arm sample, and run the import.
+The owner accepted the terms on Hugging Face and supplied a read token. `scripts/fetch_psdn_samples.py` took the three
+smallest clips of each set (two where only two exist) plus the small text files, checking the listed size against the
+budget before each request. `scripts/import_psdn_samples.py` loaded them through the `mp4_json` adapter: one project
+per set, one episode per clip, the clip's title as the task instruction.
+
+| Set (`psdn-ai/...`) | Clips | Format | Bytes |
+|---|---|---|---|
+| `first-person-task-video-samples` | 3 | 960x544 to 1280x720, 30 fps, 14-40 s | 35.5 MB |
+| `egocentric-activity-video-samples` | 2 | 1920x1080, 30 fps, 40 s | 117.5 MB |
+| `behavioral-multimodal-video-samples` | 3 | 720x720, 30 fps, 40-62 s | 14.2 MB |
+| `humanoid-robot-manipulation-samples` | 3 | 1920x1080, 60 fps, 30-43 s | 85.1 MB |
+
+- **Terms (TERMS.md, identical in all four):** "private review of dataset structure and media quality"; redistribution,
+  model training, benchmarking or production use need a written agreement with Poseidon. Each project is marked
+  not-for-commercial-use with this text. Because of these terms the clips are **not sent to any model provider**: the
+  SAM 3.1 and VLM reviewers are not enabled on these projects. They are included in the owner's private backup bucket.
+- Video only: no telemetry, depth or labels are in the preview files, although the tags mention them.
+- No adapter changes were needed. All clips transcoded to HLS.
 
 ### 6. RH20T - metadata only
 

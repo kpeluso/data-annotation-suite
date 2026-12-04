@@ -261,6 +261,9 @@ def main(argv=None) -> None:
     fr.add_argument("--email", required=True)
     fr.add_argument("--org", default="My Organization")
     fr.add_argument("--episodes", type=int, default=3)
+    sp = sub.add_parser("sam-preannotate", help="suggest boxes with SAM 3.1 for one episode (project must define settings.sam.concepts)")
+    sp.add_argument("--episode", required=True)
+    sub.add_parser("sam-usage", help="what SAM 3.1 calls have cost so far, from the local ledger")
     sub.add_parser("check")
     ws = sub.add_parser("warehouse-sync")
     ws.add_argument("--out", default=None)
@@ -287,6 +290,13 @@ def main(argv=None) -> None:
         seed_demo(a.episodes)
     elif a.cmd == "import-dataset":
         print(json.dumps(import_dataset(a.format, a.path, a.project, a.batch, a.owner, a.license, not a.non_commercial, a.limit, a.episodes), indent=1))
+    elif a.cmd == "sam-preannotate":
+        from . import svc_sam
+        with session_scope() as db:
+            print(json.dumps(svc_sam.preannotate(db, uuid.UUID(a.episode), force=True)))
+    elif a.cmd == "sam-usage":
+        from .integrations import sam
+        print(json.dumps({"spent_usd": sam.spent_usd(), "limit_usd": get_settings().sam_max_spend_usd}))
     elif a.cmd == "check":
         check()
     elif a.cmd == "warehouse-sync":

@@ -24,7 +24,7 @@ class Finding(BaseModel):
 
 
 class ReviewResult(BaseModel):
-    reviewer_type: Literal["human", "deterministic", "vlm", "argus"]
+    reviewer_type: Literal["human", "deterministic", "vlm", "argus", "sam"]
     provider: str | None = None
     model: str | None = None
     model_version: str | None = None
@@ -51,6 +51,8 @@ class ReviewContext:
     streams: list[dict] = field(default_factory=list)          # camera, duration_s, fps, width, height, start_offset_s
     sensor_streams: list[dict] = field(default_factory=list)   # name, stats, ...
     frame_provider: object | None = None                       # callable(stream, t) -> jpeg bytes (may be None)
+    video_provider: object | None = None                       # callable(stream) -> (local path of the original, start offset s)
+    project_settings: dict = field(default_factory=dict)
 
 
 class MachineReviewer(Protocol):

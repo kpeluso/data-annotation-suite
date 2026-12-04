@@ -14,6 +14,31 @@ Each integration is optional. If it is not configured, only that feature is unav
 | LeRobot | Import of v2.1 trees (tested with real RoboInter files); export of an annotation side-car. |
 | Snowflake + dbt | `python -m das.cli warehouse-sync` writes Parquet extracts (tested) and, when `SNOWFLAKE_ENABLED=true`, PUT/COPYs them (**untested** - no account). `analytics/dbt` has three starter models (**never run**). User e-mail addresses are not exported. |
 
+## Meta SAM 3.1: suggested boxes and a box-checking reviewer (costs money per call)
+
+`META_API_KEY` in `.env` makes two things *available*; each project switches them on in its settings
+(`projects.settings`, set at creation or in the database):
+
+```json
+{"machine_reviewers": ["deterministic", "sam"],
+ "sam": {"preannotate": true, "track": "objects", "cameras": "all",
+         "concepts": {"gripper": "robot arm", "container": "bowl", "target_object": "toy"}}}
+```
+
+- **Suggested boxes.** When an episode becomes *Ready*, each concept is sent once per camera. Tracked objects come back
+  as boxes, one per object per second, stored as an unsubmitted `preannotation` revision. The annotator's first draft
+  starts from it; nothing counts until a person submits.
+- **Reviewer `sam`.** After submission every box is compared with what SAM finds for that label on the nearest frame.
+  Overlap under 10 % with SAM at least 80 % confident is a critical finding (routes to adjudication); weaker mismatches
+  are flags with SAM's box offered as a correction. No boxes means no call.
+- **Cost.** Meta bills $0.20 per 1,000 video frames, minimum 50 per request. Only a 2 fps, 640 px proxy clip is sent
+  (`SAM_PROXY_FPS`, `SAM_MAX_FRAMES`), so a 40 s camera costs about 1.6 cents per concept. Every call is logged in
+  `<WORK_DIR>/sam-usage.jsonl`; calls are refused once `SAM_MAX_SPEND_USD` (default 15) is reached.
+  `python -m das.cli sam-usage` prints the total.
+- **Data leaves the server.** The proxy clip goes to Meta. Do not enable SAM on a project whose licence forbids
+  sharing the footage (the Poseidon preview projects are an example).
+- Prompts are one short noun phrase each. "robot gripper" found nothing on DROID footage; "robot arm" did.
+
 ## Enabling a real VLM reviewer (costs money per review)
 
 1. Get explicit budget approval; each review sends up to `VLM_MAX_FRAMES` (8) JPEG frames plus the annotation JSON.

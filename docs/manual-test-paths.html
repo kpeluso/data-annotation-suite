@@ -85,11 +85,11 @@ footer { color: var(--muted); font-size: 14px; }
 <div class="wrap">
 <header class="top">
   <h1>Annotation Suite: manual test paths</h1>
-  <p class="lede">Seven paths that exercise the whole product by hand, on the live site. Tick steps as you go; ticks are remembered in this browser only. Steps tagged <span class="new">first time by hand</span> are covered by automated tests but nobody has clicked that button in a browser yet, so they are the ones most likely to surprise you.</p>
+  <p class="lede">Nine paths that exercise the whole product by hand, on the live site. Tick steps as you go; ticks are remembered in this browser only. Steps tagged <span class="new">first time by hand</span> are covered by automated tests but nobody has clicked that button in a browser yet, so they are the ones most likely to surprise you.</p>
 </header>
 
 <nav class="strip" aria-label="Paths">
-  <a href="#setup">Setup</a><a href="#p1">1 Core loop</a><a href="#p2">2 Disagreement</a><a href="#p3">3 Machine review</a><a href="#p4">4 Media</a><a href="#p5">5 Quality gate</a><a href="#p6">6 Export</a><a href="#p7">7 Security</a>
+  <a href="#setup">Setup</a><a href="#p1">1 Core loop</a><a href="#p2">2 Disagreement</a><a href="#p3">3 Machine review</a><a href="#p4">4 Media</a><a href="#p5">5 Quality gate</a><a href="#p6">6 Export</a><a href="#p7">7 Security</a><a href="#p8">8 SAM 3.1</a><a href="#p9">9 Real clips</a>
   <span class="count" id="count">0 / 0 steps</span>
 </nav>
 
@@ -135,12 +135,12 @@ footer { color: var(--muted); font-size: 14px; }
 
 <section id="p3">
   <h2><span class="n">Path 3</span>Machine review disagrees with the human</h2>
-  <div class="meta"><span><b>Needs:</b> episode 003, Ready</span><span><b>Uses:</b> the built-in mock reviewer; the sample project keeps the paid AI reviewer switched off</span></div>
+  <div class="meta"><span><b>Needs:</b> episode 003, Ready</span><span><b>Uses:</b> the built-in mock reviewer, which costs nothing</span></div>
   <ol class="steps">
     <li><input type="checkbox" id="c1"><label class="do" for="c1"><span class="who">annotator</span> Label the episode and add a caption whose text ends with <code>[mock:critical]</code>. Submit.</label><span class="see">Submission succeeds. Automated reviewers run in the background within a few seconds.</span></li>
     <li><input type="checkbox" id="c2"><label class="do" for="c2"><span class="who">reviewer</span> Do the blind pass with the same answers as the annotator. Open the <b>Machine</b> tab.</label><span class="see">Two machine reviews. The deterministic one approves or lists telemetry findings. The one from provider <code>mock</code> rejects with one critical finding that points at your caption and shows model, version and rubric.</span></li>
     <li><input type="checkbox" id="c3"><label class="do" for="c3"><span class="who">reviewer</span> Approve anyway.</label><span class="see">Episode goes to Adjudication with reason Human-machine conflict. The annotation itself is untouched: machine output is advice, never an edit.</span></li>
-    <li><input type="checkbox" id="c4"><label class="do" for="c4"><span class="who">owner</span> Admin &rarr; <b>Integrations</b>.</label><span class="see">Email mode is Resend. The VLM reviewer is available (Claude through OpenRouter). Argus says not available and gives the reason.</span></li>
+    <li><input type="checkbox" id="c4"><label class="do" for="c4"><span class="who">owner</span> Admin &rarr; <b>Integrations</b>.</label><span class="see">Email mode is Resend. The SAM reviewer is available. The VLM reviewer and Argus say not available and give the reason. Nothing else is affected.</span></li>
   </ol>
 </section>
 
@@ -153,7 +153,6 @@ footer { color: var(--muted); font-size: 14px; }
     <li><input type="checkbox" id="d3"><label class="do" for="d3"><span class="who">owner</span> Open the episode page &rarr; Media &amp; metadata.</label><span class="see">Each camera lists resolution, frame rate and duration, and the original file with its SHA-256.</span></li>
     <li><input type="checkbox" id="d4"><label class="do" for="d4"><span class="who">owner</span> Create another episode and upload <code>broken.mp4</code>.</label><span class="see">Ingest failed, with a message that the file is not a readable video and what to do next.</span></li>
     <li><input type="checkbox" id="d5"><label class="do" for="d5"><span class="new">first time by hand</span> Press <b>Discard this upload</b>, add a good clip with Add media, then <b>Retry ingestion</b>.</label><span class="see">Episode becomes Ready. The discarded file no longer blocks it.</span></li>
-    <li><input type="checkbox" id="d7"><label class="do" for="d7"><span class="new">first time by hand</span> Create a <b>new project</b>, upload a real robot clip into it, annotate and submit it.</label><span class="see">The Machine tab shows a third review from provider <code>openai_compatible</code>, model Claude, with findings tied to times in the video. This is the real AI reviewer and each run costs a few cents on your OpenRouter account.</span></li>
     <li><input type="checkbox" id="d6"><label class="do" for="d6">Upload the largest robot video you realistically expect to use.</label><span class="see">Completes and plays. Files above a few hundred megabytes have never been tried; note how long processing takes.</span></li>
   </ol>
 </section>
@@ -198,6 +197,29 @@ footer { color: var(--muted); font-size: 14px; }
     <li><input type="checkbox" id="g5"><label class="do" for="g5"><span class="who">annotator</span> Paste the address of the Admin page, or of an episode assigned to nobody.</label><span class="see">Forbidden or Not found. The annotator cannot see the batch audit or the QA dashboard.</span></li>
     <li><input type="checkbox" id="g6"><label class="do" for="g6">Sign out, then press the browser's Back button.</label><span class="see">Any action sends you to the sign-in page.</span></li>
     <li><input type="checkbox" id="g7"><label class="do" for="g7"><span class="new">first time by hand</span> <span class="who">owner</span> Admin &rarr; Members &amp; roles: revoke a pending invitation, then open its link.</label><span class="see">The link no longer grants access.</span></li>
+  </ol>
+</section>
+
+<section id="p8">
+  <h2><span class="n">Path 8</span>SAM 3.1: suggested boxes and the box check</h2>
+  <div class="meta"><span><b>Needs:</b> project "Robot demo: DROID + SAM 3.1" (one real robot episode, three cameras)</span><span><b>Cost:</b> about 9 cents per submission on your Meta key</span></div>
+  <ol class="steps">
+    <li><input type="checkbox" id="h1"><label class="do" for="h1"><span class="who">owner</span> Invite your annotator and reviewer addresses to this project (Admin &rarr; Members &amp; roles), then <b>Assign</b> the episode.</label><span class="see">State becomes Assigned.</span></li>
+    <li><input type="checkbox" id="h2"><label class="do" for="h2"><span class="new">first time by hand</span> <span class="who">annotator</span> Open the episode &rarr; <b>Annotate</b>. Look at the Objects (boxes) lane and scrub through the video.</label><span class="see">Boxes are already there, one per second: <code>gripper</code> around the robot arm, <code>container</code> around the bowl, <code>target_object</code> around the toys. SAM drew them when the episode finished processing. They follow the objects as they move.</span></li>
+    <li><input type="checkbox" id="h3"><label class="do" for="h3"><span class="who">annotator</span> Drag one <code>container</code> box so it sits on empty table, well away from the bowl. Fill in the required fields and action segments, then submit.</label><span class="see">Submission succeeds. Within about half a minute the automated reviewers have run.</span></li>
+    <li><input type="checkbox" id="h4"><label class="do" for="h4"><span class="who">reviewer</span> Do the blind pass, then open the <b>Machine</b> tab.</label><span class="see">A review from provider <code>meta</code>, model <code>sam-3.1</code>. It lists how many boxes it checked and one critical finding on the box you moved, with the overlap percentage and SAM's own box as the suggested correction.</span></li>
+    <li><input type="checkbox" id="h5"><label class="do" for="h5"><span class="who">reviewer</span> Approve anyway.</label><span class="see">Episode goes to Adjudication, reason Human-machine conflict.</span></li>
+    <li><input type="checkbox" id="h6"><label class="do" for="h6">On the server: <code>scripts/prod.sh cli sam-usage</code></label><span class="see">Dollars spent on SAM so far and the limit (15). Calls stop when the limit is reached; the rest of the system carries on without SAM.</span></li>
+  </ol>
+</section>
+
+<section id="p9">
+  <h2><span class="n">Path 9</span>Real clips: the Poseidon preview projects</h2>
+  <div class="meta"><span><b>Needs:</b> the four "PSDN preview" projects (11 clips: kitchen tasks, laundry, a humanoid robot)</span><span><b>Terms:</b> private review only, so no AI model sees these clips</span></div>
+  <ol class="steps">
+    <li><input type="checkbox" id="i1"><label class="do" for="i1"><span class="who">owner</span> Open each PSDN preview project and play one episode.</label><span class="see">Real footage up to 1080p plays smoothly. The task instruction is the clip's title, such as "Folding Laundry". The project is marked not for commercial use.</span></li>
+    <li><input type="checkbox" id="i2"><label class="do" for="i2">Run one clip through Path 1 with real labels: segment the actions you actually see.</label><span class="see">The same loop works on real, longer video. Note anything awkward about labelling 40 to 60 seconds of dense activity; that is the feedback worth having.</span></li>
+    <li><input type="checkbox" id="i3"><label class="do" for="i3"><span class="who">reviewer</span> Check the Machine tab on that episode.</label><span class="see">Only the rules checker and the mock appear. There is no review from <code>meta</code>.</span></li>
   </ol>
 </section>
 

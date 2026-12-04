@@ -127,6 +127,18 @@ def step_finish_validation(episode_id: str) -> dict:
             return {"status": "ready"}
 
 
+@DBOS.step()
+def step_sam_preannotate(episode_id: str) -> dict:
+    """Optional: suggested boxes from SAM 3.1 for projects that ask for them. Never fails the ingest."""
+    from . import svc_sam
+    try:
+        with session_scope() as db:
+            return svc_sam.preannotate(db, uuid.UUID(episode_id))
+    except Exception as e:
+        log.error("SAM pre-annotation failed for %s: %s", episode_id, e)
+        return {"status": "error", "reason": str(e)[:300]}
+
+
 @DBOS.workflow()
 def ingest_workflow(episode_id: str) -> dict:
     with _wf("ingest"):
@@ -134,14 +146,19 @@ def ingest_workflow(episode_id: str) -> dict:
         for asset_id in res.get("telemetry_assets", []):
             step_parse_telemetry(episode_id, asset_id)
         if res["status"] == "ready_check":
-            return step_finish_validation(episode_id)
+            res = step_finish_validation(episode_id)
+            if res.get("status") == "ready":
+                res["preannotation"] = step_sam_preannotate(episode_id)
         return res
 
 
 @DBOS.workflow()
 def transcode_completed_workflow(episode_id: str) -> dict:
     with _wf("transcode_completed"):
-        return step_finish_validation(episode_id)
+        res = step_finish_validation(episode_id)
+        if res.get("status") == "ready":
+            res["preannotation"] = step_sam_preannotate(episode_id)
+        return res
 
 
 # ----------------------------------------------------------------------------- after submission
@@ -161,7 +178,7 @@ def step_machine_review(episode_id: str, revision_id: str, reviewer_name: str) -
             return {"status": "skipped", "reason": why}
         work = {"dir": None, "src": {}}
 
-        def frame_provider(camera: str, t: float) -> bytes:
+        def video_provider(camera: str) -> tuple[str, float]:
             if camera not in work["src"]:
                 st = db.scalar(select(MediaStream).where(MediaStream.episode_id == ep.id, MediaStream.camera == camera))
                 asset = db.get(MediaAsset, st.asset_id)
@@ -169,10 +186,15 @@ def step_machine_review(episode_id: str, revision_id: str, reviewer_name: str) -
                 p = os.path.join(work["dir"], f"{st.id}{os.path.splitext(asset.filename)[1]}")
                 storage.download_file(asset.object_key, p)
                 work["src"][camera] = (p, st.start_offset_s or 0)
-            p, off = work["src"][camera]
+            return work["src"][camera]
+
+        def frame_provider(camera: str, t: float) -> bytes:
+            p, off = video_provider(camera)
             return media.extract_frame(p, t - off)
 
         ctx = svc_review.build_context(db, ep, rev, frame_provider)
+        ctx.video_provider = video_provider
+        ctx.project_settings = dict(db.get(Project, ep.project_id).settings or {})
         try:
             with obs.span("review.machine", ep.correlation_id, episode_id=episode_id, reviewer=reviewer_name), \
                     obs.timed(obs.MODEL_SECONDS, reviewer_name):
