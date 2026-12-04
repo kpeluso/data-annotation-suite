@@ -115,9 +115,10 @@ build_web() {
     echo "building the web app..."
     (cd "$ROOT/frontend" && { [ -d node_modules ] || npm ci; } && NODE_OPTIONS=--max-old-space-size=1536 npm run build >"$DATA/logs/web-build.log" 2>&1) \
       || { echo "web build failed: see $DATA/logs/web-build.log"; exit 1; }
-    cp -r "$ROOT/frontend/.next/static" "$out/.next/static"
-    [ -d "$ROOT/frontend/public" ] && cp -r "$ROOT/frontend/public" "$out/public" || true
   fi
+  # The standalone server does not include the browser assets: without them every page stays on its loading state.
+  rm -rf "$out/.next/static"; cp -r "$ROOT/frontend/.next/static" "$out/.next/static"
+  if [ -d "$ROOT/frontend/public" ]; then rm -rf "$out/public"; cp -r "$ROOT/frontend/public" "$out/public"; fi
 }
 
 up() {

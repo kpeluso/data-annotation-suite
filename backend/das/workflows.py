@@ -20,7 +20,7 @@ from sqlalchemy import select
 from . import anno, media, obs, storage, svc_qa, svc_review
 from .audit import Actor, audit, emit
 from .db import session_scope
-from .models import (AnnotationRevision, Batch, Episode, MediaAsset, MediaStream, ReviewSubmission, SensorStream)
+from .models import (AnnotationRevision, Batch, Episode, MediaAsset, MediaStream, Project, ReviewSubmission, SensorStream)
 from .reviewers import ReviewerUnavailable, configured_reviewers
 from .statemachine import lock_episode, transition_episode
 
@@ -211,16 +211,27 @@ def step_open_review(episode_id: str, revision_id: str) -> dict:
             return {"status": "independent_review", "reviewer_assigned": asg is not None}
 
 
+@DBOS.step()
+def step_reviewer_names(episode_id: str) -> list[str]:
+    """Reviewers for this episode: the project's own list (project.settings["machine_reviewers"]) if it has one,
+    otherwise the installation default (MACHINE_REVIEWERS). Lets a project of synthetic clips skip a paid model."""
+    with session_scope() as db:
+        ep = db.get(Episode, uuid.UUID(episode_id))
+        own = (db.get(Project, ep.project_id).settings or {}).get("machine_reviewers") if ep else None
+    names = [n for n in own if isinstance(n, str)] if isinstance(own, list) else None
+    return [r.name for r in configured_reviewers(names)]
+
+
 @DBOS.workflow()
 def post_submission_workflow(episode_id: str, revision_id: str) -> dict:
     with _wf("post_submission"):
         results = {}
-        for r in configured_reviewers():
+        for name in step_reviewer_names(episode_id):
             try:
-                results[r.name] = step_machine_review(episode_id, revision_id, r.name)
+                results[name] = step_machine_review(episode_id, revision_id, name)
             except Exception as e:  # retries exhausted: record and continue - humans still review
-                log.error("machine reviewer %s failed permanently: %s", r.name, e)
-                results[r.name] = step_record_machine_failure(episode_id, revision_id, r.name, str(e)[:300])
+                log.error("machine reviewer %s failed permanently: %s", name, e)
+                results[name] = step_record_machine_failure(episode_id, revision_id, name, str(e)[:300])
         results["review"] = step_open_review(episode_id, revision_id)
         return results
 

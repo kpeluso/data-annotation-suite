@@ -1,10 +1,10 @@
 # Known limitations and deliberate deferrals
 
 **Not deployed / not verified**
-- Production runs without Docker (`scripts/prod.sh`) on the host's Tailscale name, port 8443, with a private
-  certificate. `data.somuchflare.com`, a publicly trusted certificate and port 443 still need the owner (Cloudflare
-  token; one root command). The Docker Compose stack has never been started.
-- The Supabase project is in Sydney while the host is in New Jersey: about 230 ms per query, seconds per page.
+- Production runs without Docker (`scripts/prod.sh`) at `https://das.somuchflare.com` (port 443, Let's Encrypt
+  certificate). The Docker Compose stack has never been started.
+- The Supabase project is in US West while the host is in New Jersey: about 67 ms per query (East US would be ~10 ms).
+- The real VLM reviewer (Claude via OpenRouter) was exercised with one direct call, not yet through a full episode.
 - A real Resend e-mail has not been sent yet (the key is send-only and accepted by the API; first sign-in is the test).
 - Process supervision is a shell restart loop plus an `@reboot` crontab entry; a reboot has not been tested.
 - Backups go to `~/das-backups` on the same disk; nothing is copied off the host.

@@ -43,4 +43,31 @@ for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
         client.download_file(bucket, o["Key"], path + ".part")
         os.replace(path + ".part", path)
         copied += 1
+remote = "not configured (BACKUP_S3_* empty): this backup exists on this host only"
+if s.backup_s3_endpoint and s.backup_s3_bucket and s.backup_s3_access_key and s.backup_s3_secret_key:
+    import boto3
+    from botocore.config import Config
+    rc = boto3.client("s3", endpoint_url=s.backup_s3_endpoint, aws_access_key_id=s.backup_s3_access_key,
+                      aws_secret_access_key=s.backup_s3_secret_key, region_name="auto", config=Config(signature_version="s3v4"))
+    rb = s.backup_s3_bucket
+    have = {}
+    for page in rc.get_paginator("list_objects_v2").paginate(Bucket=rb):
+        for o in page.get("Contents", []):
+            have[o["Key"]] = o["Size"]
+    rc.upload_file(dump, rb, f"db/{os.path.basename(dump)}")
+    sent = 0
+    for dirpath, _, names in os.walk(root):
+        for n in names:
+            if n.endswith(".part"):
+                continue
+            path = os.path.join(dirpath, n)
+            key = "objects/" + bucket + "/" + os.path.relpath(path, root).replace(os.sep, "/")
+            if have.get(key) != os.path.getsize(path):
+                rc.upload_file(path, rb, key)
+                sent += 1
+    old = sorted(k for k in have if k.startswith("db/das-") and k.endswith(".dump"))
+    for k in old[:max(0, len(old) + 1 - s.backup_keep_remote_dumps)]:
+        rc.delete_object(Bucket=rb, Key=k)
+    remote = f"copied off-host to bucket '{rb}': database dump + {sent} new object(s)"
+print(f"off-host: {remote}")
 print(f"backup complete: {dump} ({os.path.getsize(dump) // 1024} KB); objects: {copied} copied, {total} in bucket -> {root}")

@@ -95,11 +95,10 @@ footer { color: var(--muted); font-size: 14px; }
 
 <section id="setup">
   <h2><span class="n">Setup</span>Before the first path</h2>
-  <div class="meta"><span><b>Site today:</b> <code>https://levels-prod.tail26d56a.ts.net:8443</code></span><span><b>Reachable from:</b> devices on your tailnet only</span></div>
-  <div class="note"><p><b>Two things you will notice until they are fixed.</b> Pages take several seconds to load because the database is in Sydney and the server is in New Jersey. The browser shows a certificate warning because the site uses a private certificate until a Cloudflare token is supplied. Neither changes what the steps below should do.</p></div>
+  <div class="meta"><span><b>Site today:</b> <code>https://das.somuchflare.com</code></span><span><b>Reachable from:</b> devices on your tailnet only</span></div>
   <ol class="steps">
     <li><input type="checkbox" id="s1"><label class="do" for="s1">On the server, create your owner account and a sample project with three ready-made episodes:<br><code>scripts/prod.sh cli first-run --email YOUR_EMAIL --org "YOUR ORG NAME"</code></label><span class="see">Prints an organization id and the site address. The three episodes finish processing about a minute later.</span></li>
-    <li><input type="checkbox" id="s2"><label class="do" for="s2">Open the site address on a tailnet device. Accept the certificate warning. Then open the same host on port <code>9443</code> once and accept the warning there too.</label><span class="see">Port 8443 shows the sign-in page. Port 9443 shows a short XML "Access Denied" message, which is correct: it is the upload endpoint and only needs its certificate accepted.</span></li>
+    <li><input type="checkbox" id="s2"><label class="do" for="s2">Open <code>https://das.somuchflare.com</code> on a device with Tailscale switched on.</label><span class="see">The sign-in page, with a normal padlock and no certificate warning.</span></li>
     <li><input type="checkbox" id="s3"><label class="do" for="s3">Enter your email and request a sign-in link. Open the link from your inbox.</label><span class="see">Email arrives from your Resend sender within a minute. The link signs you in once and expires after 15 minutes. This is the first real email the system has sent.</span></li>
     <li><input type="checkbox" id="s4"><label class="do" for="s4"><b>Admin &rarr; Members &amp; roles &rarr; Invite by email.</b> Invite three more addresses you can read, one per role: annotator, reviewer, adjudicator. Gmail-style plus addresses work (<code>you+annotator@…</code>).</label><span class="see">Each invitation is listed as pending and each address receives an email. The system refuses to let one person annotate and review the same episode, which is why you need separate accounts.</span></li>
     <li><input type="checkbox" id="s5"><label class="do" for="s5">Open each invitation in a separate browser profile or private window so you can stay signed in as all four people.</label><span class="see">Each account lands on <b>My work</b> with empty queues.</span></li>
@@ -136,12 +135,12 @@ footer { color: var(--muted); font-size: 14px; }
 
 <section id="p3">
   <h2><span class="n">Path 3</span>Machine review disagrees with the human</h2>
-  <div class="meta"><span><b>Needs:</b> episode 003, Ready</span><span><b>Uses:</b> the built-in mock reviewer, no paid model</span></div>
+  <div class="meta"><span><b>Needs:</b> episode 003, Ready</span><span><b>Uses:</b> the built-in mock reviewer; the sample project keeps the paid AI reviewer switched off</span></div>
   <ol class="steps">
     <li><input type="checkbox" id="c1"><label class="do" for="c1"><span class="who">annotator</span> Label the episode and add a caption whose text ends with <code>[mock:critical]</code>. Submit.</label><span class="see">Submission succeeds. Automated reviewers run in the background within a few seconds.</span></li>
     <li><input type="checkbox" id="c2"><label class="do" for="c2"><span class="who">reviewer</span> Do the blind pass with the same answers as the annotator. Open the <b>Machine</b> tab.</label><span class="see">Two machine reviews. The deterministic one approves or lists telemetry findings. The one from provider <code>mock</code> rejects with one critical finding that points at your caption and shows model, version and rubric.</span></li>
     <li><input type="checkbox" id="c3"><label class="do" for="c3"><span class="who">reviewer</span> Approve anyway.</label><span class="see">Episode goes to Adjudication with reason Human-machine conflict. The annotation itself is untouched: machine output is advice, never an edit.</span></li>
-    <li><input type="checkbox" id="c4"><label class="do" for="c4"><span class="who">owner</span> Admin &rarr; <b>Integrations</b>.</label><span class="see">Email mode is Resend. VLM reviewer and Argus say not available and give the reason (no credentials). Nothing else is affected.</span></li>
+    <li><input type="checkbox" id="c4"><label class="do" for="c4"><span class="who">owner</span> Admin &rarr; <b>Integrations</b>.</label><span class="see">Email mode is Resend. The VLM reviewer is available (Claude through OpenRouter). Argus says not available and gives the reason.</span></li>
   </ol>
 </section>
 
@@ -150,10 +149,11 @@ footer { color: var(--muted); font-size: 14px; }
   <div class="meta"><span><b>Needs:</b> two short MP4 clips on your computer, plus any text file renamed to <code>broken.mp4</code></span></div>
   <ol class="steps">
     <li><input type="checkbox" id="d1"><label class="do" for="d1"><span class="who">owner</span> Sample project &rarr; <b>New batch</b>, name it, Create batch.</label><span class="see">Batch appears with status Open.</span></li>
-    <li><input type="checkbox" id="d2"><label class="do" for="d2"><span class="who">owner</span> Episodes tab &rarr; drop both clips, name the cameras <code>front</code> and <code>wrist</code> &rarr; <b>Create, upload and ingest</b>.</label><span class="see">Progress bars, then Validating, then Ready. If the upload fails immediately, you skipped accepting the certificate on port 9443 (Setup step 2).</span></li>
+    <li><input type="checkbox" id="d2"><label class="do" for="d2"><span class="who">owner</span> Episodes tab &rarr; drop both clips, name the cameras <code>front</code> and <code>wrist</code> &rarr; <b>Create, upload and ingest</b>.</label><span class="see">Progress bars, then Validating, then Ready. Uploads go to the same host on port 9443.</span></li>
     <li><input type="checkbox" id="d3"><label class="do" for="d3"><span class="who">owner</span> Open the episode page &rarr; Media &amp; metadata.</label><span class="see">Each camera lists resolution, frame rate and duration, and the original file with its SHA-256.</span></li>
     <li><input type="checkbox" id="d4"><label class="do" for="d4"><span class="who">owner</span> Create another episode and upload <code>broken.mp4</code>.</label><span class="see">Ingest failed, with a message that the file is not a readable video and what to do next.</span></li>
     <li><input type="checkbox" id="d5"><label class="do" for="d5"><span class="new">first time by hand</span> Press <b>Discard this upload</b>, add a good clip with Add media, then <b>Retry ingestion</b>.</label><span class="see">Episode becomes Ready. The discarded file no longer blocks it.</span></li>
+    <li><input type="checkbox" id="d7"><label class="do" for="d7"><span class="new">first time by hand</span> Create a <b>new project</b>, upload a real robot clip into it, annotate and submit it.</label><span class="see">The Machine tab shows a third review from provider <code>openai_compatible</code>, model Claude, with findings tied to times in the video. This is the real AI reviewer and each run costs a few cents on your OpenRouter account.</span></li>
     <li><input type="checkbox" id="d6"><label class="do" for="d6">Upload the largest robot video you realistically expect to use.</label><span class="see">Completes and plays. Files above a few hundred megabytes have never been tried; note how long processing takes.</span></li>
   </ol>
 </section>

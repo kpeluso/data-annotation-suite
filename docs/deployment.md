@@ -1,6 +1,6 @@
 # Deployment (single host, Tailscale-only)
 
-Target: `https://data.somuchflare.com`, reachable **only** from devices on the tailnet.
+Live at: `https://das.somuchflare.com`, reachable **only** from devices on the tailnet.
 
 > **Status: live on the build host WITHOUT Docker** (`scripts/prod.sh`, section "Running without Docker" below).
 > The deploying user has no root, so Docker could not be installed. The Docker Compose stack described in the rest of
@@ -40,8 +40,12 @@ a scratch PostgreSQL 17. **Not verified:** a real e-mail delivery, a reboot, and
 device. `migrate` also locks down Supabase's auto-generated Data API: no grants to `anon`/`authenticated` on
 `public`, row-level security on every table with no policies.
 
-Choose the Supabase region closest to the host. Measured with a Sydney project from this New Jersey host: 230 ms per
-query, 5 s for an episode page.
+Choose the Supabase region closest to the host. Measured from this New Jersey host: Sydney 230 ms per query (5 s for
+an episode page), US West 67 ms (current).
+
+`OPENROUTER_API_KEY` alone enables the `vlm` reviewer (Claude through OpenRouter; `VLM_MODEL` overrides the model).
+A project can choose its own reviewers with `settings.machine_reviewers`; the sample project created by `first-run`
+excludes the paid model. `BACKUP_S3_*` adds an off-host copy of every backup to any S3-compatible bucket.
 
 ## What listens where
 

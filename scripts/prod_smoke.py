@@ -50,6 +50,13 @@ def step(msg):
     print(f"ok  {msg}", flush=True)
 
 
+import re
+page = httpx.get(base + "/login", verify=verify, timeout=30)
+assets = sorted(set(re.findall(r'/_next/static/[^"\\]+\.(?:js|css)', page.text)))
+bad = [a for a in assets if httpx.get(base + a, verify=verify, timeout=30).status_code != 200]
+if page.status_code != 200 or not assets or bad:
+    sys.exit(f"FAIL web app: /login {page.status_code}, {len(assets)} assets, not served: {bad[:3]}")
+step(f"sign-in page and its {len(assets)} script/style files are served")
 assert call("GET", "/api/auth/me")["user"]["email"] == email
 step(f"signed in through {base}")
 with session_scope() as db:

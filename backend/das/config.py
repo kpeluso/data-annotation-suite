@@ -79,6 +79,8 @@ class Settings(BaseSettings):
     vlm_model: str = ""
     vlm_base_url: str = ""
     vlm_max_frames: int = 8
+    # Shortcut: an OpenRouter key alone switches the VLM reviewer on (OpenAI-compatible endpoint, Claude by default).
+    openrouter_api_key: str = ""
     argus_base_url: str = ""
     argus_api_key: str = ""
     cvat_base_url: str = ""
@@ -95,6 +97,13 @@ class Settings(BaseSettings):
     snowflake_database: str = "DAS"
     snowflake_schema: str = "RAW"
 
+    # Off-host backup copy (any S3-compatible bucket, e.g. Cloudflare R2). Empty = backups stay on this host only.
+    backup_s3_endpoint: str = ""   # e.g. https://<account id>.r2.cloudflarestorage.com
+    backup_s3_bucket: str = ""
+    backup_s3_access_key: str = ""
+    backup_s3_secret_key: str = ""
+    backup_keep_remote_dumps: int = 30
+
     # Observability
     otel_exporter_otlp_endpoint: str = ""  # e.g. http://otel-collector:4318 ; empty disables export
     otel_service_name: str = "das"
@@ -110,6 +119,13 @@ class Settings(BaseSettings):
                     setattr(self, f, "postgresql+psycopg://" + v[len(pre):])
         if not self.resend_api_key and self.smtp_pass and "resend" in self.smtp_host:
             self.resend_api_key = self.smtp_pass
+        if self.openrouter_api_key and not self.vlm_api_key:
+            self.vlm_provider, self.vlm_api_key = "openai_compatible", self.openrouter_api_key
+            self.vlm_base_url = self.vlm_base_url or "https://openrouter.ai/api/v1"
+            self.vlm_model = self.vlm_model or "anthropic/claude-opus-5.5"
+            names = [n.strip() for n in self.machine_reviewers.split(",") if n.strip()]
+            if "vlm" not in names:
+                self.machine_reviewers = ",".join(names + ["vlm"])
         if not self.email_from and self.smtp_from:
             self.email_from = self.smtp_from
         return self
