@@ -1,0 +1,10 @@
+# Downstream reporting models over the RAW tables loaded by `python -m das.cli warehouse-sync`.
+# NOT RUN in this build (no Snowflake account / dbt installed). Treat as a starting point; see docs/integrations.md.
+name: das_analytics
+version: "0.1.0"
+config-version: 2
+profile: das_snowflake
+model-paths: ["models"]
+models:
+  das_analytics:
+    +materialized: view

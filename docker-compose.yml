@@ -1,0 +1,256 @@
+# Production-like single-host stack. Nothing is published on a public interface:
+#   * the ONLY published ports are Caddy's, bound to ${TAILSCALE_IP} (the host's 100.x tailnet address);
+#   * every other service is reachable only on the internal Docker network.
+# PostgreSQL is external (Supabase) by default; `--profile localdb` adds a local Postgres for trials.
+# Observability (Prometheus/Grafana/Loki/Tempo/OTel) is the `obs` profile (~0.7 GB RAM extra).
+#   docker compose --env-file .env up -d                      core
+#   docker compose --env-file .env --profile obs up -d        core + observability
+# NOT executed on the build machine (no Docker/root there) - see docs/deployment.md "What was not tested".
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+x-backend-env: &backend-env
+  APP_ENV: production
+  APP_BASE_URL: "${APP_BASE_URL:?required - see .env.example}"
+  DATABASE_URL: "${DATABASE_URL:?required - see .env.example}"
+  SESSION_SECRET: "${SESSION_SECRET:?required - see .env.example}"
+  COOKIE_SECURE: "true"
+  BOOTSTRAP_OWNER_EMAIL: ${BOOTSTRAP_OWNER_EMAIL:-}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+  EMAIL_FROM: ${EMAIL_FROM:-}
+  REDIS_URL: redis://redis:6379/0
+  NATS_URL: nats://nats:4222
+  S3_ENDPOINT_URL: http://minio:9000
+  S3_PUBLIC_ENDPOINT_URL: "${S3_PUBLIC_ENDPOINT_URL:?required - see .env.example}"
+  S3_ACCESS_KEY: "${S3_ACCESS_KEY:?required - see .env.example}"
+  S3_SECRET_KEY: "${S3_SECRET_KEY:?required - see .env.example}"
+  S3_BUCKET: ${S3_BUCKET:-das-media}
+  MACHINE_REVIEWERS: ${MACHINE_REVIEWERS:-deterministic}
+  VLM_PROVIDER: ${VLM_PROVIDER:-}
+  VLM_API_KEY: ${VLM_API_KEY:-}
+  VLM_MODEL: ${VLM_MODEL:-}
+  VLM_BASE_URL: ${VLM_BASE_URL:-}
+  ARGUS_BASE_URL: ${ARGUS_BASE_URL:-}
+  ARGUS_API_KEY: ${ARGUS_API_KEY:-}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-4}
+
+services:
+  migrate:
+    build: {context: ./backend}
+    image: das-backend:local
+    command: ["python", "-m", "das.cli", "migrate"]
+    environment: *backend-env
+    restart: "no"
+    networks: [internal]
+    logging: *logging
+
+  api:
+    image: das-backend:local
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      nats: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    environment: *backend-env
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "1.0", memory: 400M}}}
+    logging: *logging
+
+  worker:
+    image: das-backend:local
+    command: ["python", "-m", "das.worker"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      nats: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    environment:
+      <<: *backend-env
+      WORKER_ROLES: relay,workflow,media
+      WORKER_METRICS_PORT: "9101"
+      WORKER_METRICS_ADDR: 0.0.0.0
+      TRANSCODE_THREADS: "1"
+      TRANSCODE_MAX_CONCURRENCY: "1"
+    volumes: [worker_tmp:/work]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9101/metrics", "-o", "/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    stop_grace_period: 60s
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "1.0", memory: 900M}}}
+    logging: *logging
+
+  web:
+    build: {context: ./frontend}
+    image: das-web:local
+    environment:
+      API_INTERNAL_URL: http://api:8000
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    depends_on: [api]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.5", memory: 300M}}}
+    logging: *logging
+
+  caddy:
+    build: {context: ./infra/caddy}
+    image: das-caddy:local
+    environment:
+      SITE_HOST: ${SITE_HOST:-data.somuchflare.com}
+      TLS_MODE: ${TLS_MODE:-internal}          # internal | cloudflare (DNS-01)
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    ports:      # tailnet address ONLY. Never change these to 0.0.0.0 and never add a public route to this host.
+      - "${TAILSCALE_IP:?required - see .env.example}:443:443"
+      - "${TAILSCALE_IP}:9443:9443"
+    volumes:
+      - ./infra/caddy/Caddyfile.${TLS_MODE:-internal}:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [web, api, minio]
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.5", memory: 96M}}}
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "48mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 10s, timeout: 3s, retries: 5}
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.25", memory: 80M}}}
+    logging: *logging
+
+  nats:
+    image: nats:2.10-alpine
+    command: ["-c", "/etc/nats/nats.conf"]
+    volumes: [./infra/nats/nats.conf:/etc/nats/nats.conf:ro, nats_data:/data]
+    healthcheck: {test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz"], interval: 10s, timeout: 3s, retries: 5}
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.25", memory: 160M}}}
+    logging: *logging
+
+  minio:
+    image: minio/minio:latest   # pin to a release tag you have tested before going live
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${APP_BASE_URL}
+      MINIO_BROWSER: "off"                    # admin console disabled; use `mc` over the internal network
+    volumes: [minio_data:/data]
+    healthcheck: {test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"], interval: 15s, timeout: 5s, retries: 5}
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.5", memory: 512M}}}
+    logging: *logging
+
+  postgres:        # optional local database for trials: --profile localdb, DATABASE_URL=postgresql+psycopg://das:...@postgres:5432/das
+    profiles: [localdb]
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: das, POSTGRES_PASSWORD: "${LOCAL_DB_PASSWORD:-change-me}", POSTGRES_DB: das}
+    command: ["postgres", "-c", "shared_buffers=96MB", "-c", "max_connections=40"]
+    volumes: [pg_data:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U das"], interval: 10s, timeout: 3s, retries: 5}
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.5", memory: 320M}}}
+    logging: *logging
+
+  # ------------------------------------------------------------------ observability (profile: obs)
+  otel-collector:
+    profiles: [obs]
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes: [./infra/otel/config.yaml:/etc/otel/config.yaml:ro]
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.25", memory: 128M}}}
+    logging: *logging
+  prometheus:
+    profiles: [obs]
+    image: prom/prometheus:v2.55.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d", "--storage.tsdb.retention.size=1GB"]
+    volumes: [./infra/prometheus:/etc/prometheus:ro, prom_data:/prometheus]
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.25", memory: 200M}}}
+    logging: *logging
+  nats-exporter:
+    profiles: [obs]
+    image: natsio/prometheus-nats-exporter:0.15.0
+    command: ["-jsz=all", "-varz", "http://nats:8222"]
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.1", memory: 48M}}}
+    logging: *logging
+  loki:
+    profiles: [obs]
+    image: grafana/loki:3.2.0
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes: [./infra/loki/config.yaml:/etc/loki/config.yaml:ro, loki_data:/loki]
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.25", memory: 200M}}}
+    logging: *logging
+  promtail:
+    profiles: [obs]
+    image: grafana/promtail:3.2.0
+    command: ["-config.file=/etc/promtail/config.yaml"]
+    volumes:
+      - ./infra/promtail/config.yaml:/etc/promtail/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.1", memory: 96M}}}
+    logging: *logging
+  tempo:
+    profiles: [obs]
+    image: grafana/tempo:2.6.0
+    command: ["-config.file=/etc/tempo/config.yaml"]
+    volumes: [./infra/tempo/config.yaml:/etc/tempo/config.yaml:ro, tempo_data:/var/tempo]
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.25", memory: 200M}}}
+    logging: *logging
+  grafana:
+    profiles: [obs]
+    image: grafana/grafana-oss:11.2.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?required - see .env.example}"
+      GF_SERVER_ROOT_URL: https://${SITE_HOST:-data.somuchflare.com}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    restart: unless-stopped
+    networks: [internal]
+    deploy: {resources: {limits: {cpus: "0.25", memory: 200M}}}
+    logging: *logging
+
+networks:
+  internal: {driver: bridge}
+volumes: {minio_data: {}, nats_data: {}, caddy_data: {}, worker_tmp: {}, pg_data: {}, prom_data: {}, loki_data: {}, tempo_data: {}, grafana_data: {}}

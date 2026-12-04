@@ -1,0 +1,83 @@
+# Security and Tailscale
+
+## Access boundary
+
+- The application, its API, object storage and every admin/observability interface are reachable only on the
+  host's tailnet address. Compose publishes exactly two ports, both bound to `${TAILSCALE_IP}`.
+- No Tailscale Funnel, no Cloudflare Tunnel route, no public DNS record that points at a public address.
+- Outbound only: Supabase (Postgres/TLS), Resend (HTTPS), optional VLM/Argus/Snowflake, Let's Encrypt + Cloudflare
+  API (if `TLS_MODE=cloudflare`).
+
+### Suggested tailnet policy (apply in the Tailscale admin console; not applied by this project)
+
+```jsonc
+{
+  "tagOwners": { "tag:data": ["autogroup:admin"] },
+  "groups":    { "group:data-users": ["alice@example.com"] },
+  "acls": [
+    // add this rule; do not remove or widen your existing ones
+    { "action": "accept", "src": ["group:data-users"], "dst": ["tag:data:443", "tag:data:9443"] }
+  ]
+}
+```
+
+Then on the host: `sudo tailscale up --advertise-tags=tag:data` (re-authentication required). If your tailnet still
+uses the default allow-all policy, adding rules replaces it - review the result so other devices keep the access
+they need.
+
+## Authentication
+
+- Passwordless magic links, implemented in this codebase (Supabase Auth is not used).
+- 32-byte random tokens; only the SHA-256 hash is stored; 15-minute expiry; consumed atomically (single use).
+- The link carries the token in the URL **fragment**, and the page asks the user to press *Sign in* before the
+  token is POSTed - mail scanners that pre-fetch links cannot burn or steal it.
+- Identical response whether or not the address is known (no account enumeration); rate limits per address and per
+  IP (Redis, in-memory fallback).
+- Session: random id stored server-side + signed cookie (`HttpOnly`, `SameSite=Lax`, `Secure` in production),
+  12-hour lifetime, revocable (logout or admin action) - checked on every request.
+- State-changing requests with a foreign `Origin` are refused (CSRF defence in depth on top of SameSite).
+- Invitations: admin-created, single use, expiring, bound to the invited address.
+
+## Authorization
+
+- Roles: organization `owner`/`admin`; per project `admin`, `annotator`, `reviewer`, `adjudicator`, `customer`.
+- Enforced in the backend for every route; the UI only hides what the API would refuse anyway.
+- Assignment-scoped: annotators and reviewers see only episodes assigned to them; customers see only batches
+  explicitly shared with customers, and only accepted results.
+- Annotator != reviewer for the same episode (enforced at assignment and again at review time).
+- Unknown or inaccessible ids return 404, not 403, to avoid confirming that an object exists.
+- Media: HLS playlists/segments are served through the API after the same episode permission check; file names are
+  matched against a strict whitelist (no path traversal). The bucket is private; presigned URLs are for uploads
+  only, scoped to one object key, and expire after 15 minutes.
+
+## Data integrity
+
+- Database triggers make submitted work, reviews, audit and decided gate results immutable (see `data-model.md`).
+- Machine-reviewer and importer output is stored as separate, attributed records and never replaces human work.
+
+## Secrets
+
+- Only in environment variables / `.env` on the host (git-ignored). `.env.example` contains placeholders only.
+- Never returned by any API (`/integrations` reports "configured / not configured" only) and never logged.
+- Integration settings stored in the database reject keys that look like secrets.
+
+## Untrusted input
+
+- Uploads: extension + size checks at request time; the worker validates content with ffprobe; a file that is not a
+  decodable video fails ingestion with a clear message. FFmpeg runs in the worker with time and thread limits.
+- Dataset imports: HDF5/Parquet/JSON/JPEG/MP4 only. **Pickle-based sources (LMDB annotation stores, BridgeData
+  `*.pkl`) are not read** - unpickling untrusted files can execute code.
+- CVAT XML with DOCTYPE/ENTITY is refused.
+
+## Tested vs. not tested
+
+Automated tests (`backend/tests/test_security.py`) cover: unauthenticated denial, single-use/expired/guessed links,
+hashing, non-enumeration, rate limits, session revocation, cross-origin refusal, cross-organization isolation
+including media URLs and path traversal, private bucket, role matrix, immutability triggers, secrets not in
+responses. **Not tested:** the network boundary itself (needs the real deployment - see deployment step 10).
+
+## Known gaps
+
+- No per-user 2FA beyond control of the mailbox; tailnet membership is the second factor in practice.
+- No antivirus scanning of uploads. No field-level encryption (relies on Supabase and disk encryption at rest).
+- Rate limiting is per API instance if Redis is down (falls back to in-memory).

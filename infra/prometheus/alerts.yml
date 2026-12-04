@@ -1,0 +1,41 @@
+# Alert definitions. No Alertmanager is deployed (budget/complexity): alerts are visible in Prometheus and Grafana
+# (Alerting -> Alert rules). Add a contact point in Grafana when someone should be paged.
+groups:
+  - name: das
+    rules:
+      - alert: ApiDown
+        expr: up{job="api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "API is not responding to scrapes"}
+      - alert: WorkerDown
+        expr: up{job="worker"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "Worker is down: no workflows, transcodes or event relay"}
+      - alert: ApiErrorRate
+        expr: sum(rate(das_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(das_http_requests_total[5m])), 0.001) > 0.05
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "More than 5% of API requests fail with 5xx"}
+      - alert: OutboxBacklog
+        expr: das_outbox_pending > 100
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "Outbox events are not being relayed to NATS (is the relay worker / NATS healthy?)"}
+      - alert: DeadLetters
+        expr: increase(das_nats_messages_total{outcome="dead_letter"}[15m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "Messages were dead-lettered; inspect stream DAS_DLQ"}
+      - alert: TranscodeFailures
+        expr: increase(das_transcode_jobs_total{outcome="failed"}[30m]) > 2
+        labels: {severity: warning}
+        annotations: {summary: "Repeated transcode failures"}
+      - alert: WorkflowFailures
+        expr: increase(das_workflow_runs_total{outcome="error"}[15m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "A DBOS workflow raised an error"}
+      - alert: MachineReviewerFailures
+        expr: increase(das_model_calls_total{outcome="error"}[30m]) > 3
+        labels: {severity: warning}
+        annotations: {summary: "Machine reviewer calls are failing (provider outage, quota or bad credentials)"}

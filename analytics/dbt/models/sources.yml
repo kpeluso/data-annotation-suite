@@ -1,0 +1,22 @@
+version: 2
+sources:
+  - name: raw
+    database: "{{ env_var('SNOWFLAKE_DATABASE', 'DAS') }}"
+    schema: "{{ env_var('SNOWFLAKE_SCHEMA', 'RAW') }}"
+    tables:
+      - name: episodes
+      - name: batches
+      - name: review_submissions
+      - name: review_findings
+      - name: adjudications
+      - name: batch_quality_results
+      - name: workflow_transitions
+      - name: audit_events
+models:
+  - name: fct_batch_quality
+    description: One row per recorded batch quality evaluation with headline metrics.
+    columns: [{name: result_id, tests: [unique, not_null]}]
+  - name: fct_episode_cycle
+    description: Per-episode time between first assignment and approval, with rework count.
+  - name: fct_review_findings
+    description: Findings by reviewer type, severity and category per batch.

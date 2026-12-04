@@ -1,0 +1,122 @@
+"""Central configuration. Every value comes from environment variables (see .env.example)."""
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_env: str = "development"  # development | test | production
+    app_base_url: str = "http://localhost:3000"  # public origin used in magic links
+    log_level: str = "INFO"
+
+    # PostgreSQL (Supabase-hosted in production). The FastAPI backend is the only trusted DB client.
+    database_url: str = "postgresql+psycopg://das:das@127.0.0.1:55432/das"
+    dbos_system_database_url: str = ""  # defaults to database_url (DBOS uses its own "dbos" schema)
+    db_pool_size: int = 5
+
+    # Sessions / magic links
+    session_secret: str = "dev-only-insecure-secret-change-me-0123456789abcdef"
+    session_ttl_hours: int = 12
+    session_cookie_name: str = "das_session"
+    cookie_secure: bool = False  # MUST be true in production (HTTPS)
+    magic_link_ttl_minutes: int = 15
+    invitation_ttl_hours: int = 72
+    rl_login_per_email_per_hour: int = 5
+    rl_login_per_ip_per_hour: int = 30
+    rl_verify_per_ip_per_10min: int = 20
+    bootstrap_owner_email: str = ""  # first owner, created by `das bootstrap`
+
+    # Email (Resend). Without an API key the app runs in "dev mailbox" mode (no mail leaves the machine).
+    resend_api_key: str = ""
+    email_from: str = ""  # e.g. "Data Platform <login@somuchflare.com>" (a domain verified in Resend)
+    resend_api_url: str = "https://api.resend.com/emails"
+
+    # Redis (cache / rate limits only - never the system of record)
+    redis_url: str = "redis://127.0.0.1:56379/0"
+
+    # NATS JetStream
+    nats_url: str = "nats://127.0.0.1:54222"
+    nats_stream: str = "DAS"
+    nats_stream_max_mb: int = 128  # disk cap for the event stream (the dead-letter stream gets a quarter)
+    outbox_poll_seconds: float = 0.5
+
+    # S3 / MinIO
+    s3_endpoint_url: str = "http://127.0.0.1:59000"  # internal endpoint used by API/workers
+    s3_public_endpoint_url: str = ""  # endpoint the *browser* uses for presigned uploads (defaults to internal)
+    s3_access_key: str = "das-dev-access"
+    s3_secret_key: str = "das-dev-secret-key"
+    s3_region: str = "us-east-1"
+    s3_bucket: str = "das-media"
+    presign_ttl_seconds: int = 900
+    max_upload_bytes: int = 5 * 1024**3
+
+    # Media / FFmpeg
+    ffmpeg_bin: str = "ffmpeg"
+    ffprobe_bin: str = "ffprobe"
+    transcode_renditions: str = "360,720"  # target heights; never upscaled above source
+    transcode_threads: int = 1
+    transcode_timeout_seconds: int = 1800
+    transcode_max_concurrency: int = 1
+    hls_segment_seconds: int = 4
+    thumbnail_interval_seconds: int = 10
+    work_dir: str = "/tmp/das-work"
+
+    # Worker roles: comma list of relay,workflow,media
+    worker_roles: str = "relay,workflow,media"
+
+    # Automated reviewers
+    machine_reviewers: str = "deterministic,mock_vlm"  # comma list; add "vlm" and/or "argus" when configured
+    vlm_provider: str = ""  # "anthropic" | "openai_compatible" | "" (disabled)
+    vlm_api_key: str = ""
+    vlm_model: str = ""
+    vlm_base_url: str = ""
+    vlm_max_frames: int = 8
+    argus_base_url: str = ""
+    argus_api_key: str = ""
+    cvat_base_url: str = ""
+    cvat_token: str = ""
+
+    # Snowflake (downstream analytics only; safe to leave disabled)
+    snowflake_enabled: bool = False
+    snowflake_account: str = ""
+    snowflake_user: str = ""
+    snowflake_private_key_path: str = ""
+    snowflake_password: str = ""
+    snowflake_role: str = ""
+    snowflake_warehouse: str = ""
+    snowflake_database: str = "DAS"
+    snowflake_schema: str = "RAW"
+
+    # Observability
+    otel_exporter_otlp_endpoint: str = ""  # e.g. http://otel-collector:4318 ; empty disables export
+    otel_service_name: str = "das"
+    metrics_enabled: bool = True
+
+    @property
+    def is_prod(self) -> bool:
+        return self.app_env == "production"
+
+    @property
+    def dbos_url(self) -> str:
+        url = self.dbos_system_database_url or self.database_url
+        return url
+
+    def validate_for_production(self) -> list[str]:
+        problems = []
+        if self.is_prod:
+            if "dev-only" in self.session_secret or len(self.session_secret) < 32:
+                problems.append("SESSION_SECRET must be a random value of at least 32 characters")
+            if not self.cookie_secure:
+                problems.append("COOKIE_SECURE must be true in production")
+            if not self.app_base_url.startswith("https://"):
+                problems.append("APP_BASE_URL must be https:// in production")
+            if self.s3_secret_key == "das-dev-secret-key":
+                problems.append("S3_SECRET_KEY still has the development default")
+        return problems
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
