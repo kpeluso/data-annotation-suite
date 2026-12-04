@@ -10,7 +10,7 @@ from . import anno
 from .audit import Actor, audit, emit
 from .errors import conflict, forbidden, invalid
 from .models import (Adjudication, AdjudicationFinding, AnnotationRevision, Batch, Episode, MediaStream, QAPolicy,
-                     QAPolicyVersion, ReviewAssignment, ReviewerProvenance, ReviewFinding, ReviewSubmission, SensorStream)
+                     QAPolicyVersion, ReviewAssignment, ReviewerProvenance, ReviewFinding, ReviewSubmission, SensorStream, User)
 from .reviewers import ReviewContext, ReviewResult
 from .statemachine import transition_episode
 from .svc_annotation import create_system_revision, schema_for, stream_names
@@ -73,6 +73,13 @@ def machine_review_exists(db: Session, revision_id, reviewer_type: str, provider
 
 
 # ----------------------------------------------------------------------------- human review
+def is_god(db: Session, user_id) -> bool:
+    """Gods are exempt from the independence rules (they may review / adjudicate their own work).
+    Each such act is audited as `independence.waived_for_god`, so it stays visible in the trail."""
+    u = db.get(User, user_id) if user_id else None
+    return bool(u and u.is_god and u.is_active)
+
+
 def assign_reviewer(db: Session, ep: Episode, reviewer_id, actor: Actor) -> ReviewAssignment:
     """Independence rule: the reviewer must never have authored an annotation revision for this episode
     and must not be its assigned annotator."""
@@ -80,7 +87,7 @@ def assign_reviewer(db: Session, ep: Episode, reviewer_id, actor: Actor) -> Revi
     authors = set(db.scalars(select(AnnotationRevision.author_id).where(AnnotationRevision.episode_id == ep.id)))
     annotators = set(db.scalars(select(AnnotationAssignment.annotator_id).where(
         AnnotationAssignment.episode_id == ep.id, AnnotationAssignment.status != "cancelled")))
-    if reviewer_id in authors | annotators:
+    if reviewer_id in authors | annotators and not is_god(db, reviewer_id):
         raise invalid("the reviewer must be independent: this user annotated (or is assigned to annotate) the episode",
                       code="reviewer_not_independent")
     for old in db.scalars(select(ReviewAssignment).where(ReviewAssignment.episode_id == ep.id,
@@ -174,7 +181,10 @@ def submit_final(db: Session, ep: Episode, user_id, verdict: str, summary: str, 
         raise conflict("submit your independent pass first; the annotation is revealed afterwards", "blind_pass_required")
     rev = db.get(AnnotationRevision, asg.revision_id)
     if rev.author_id == user_id:
-        raise forbidden("you cannot review your own annotation")
+        if not is_god(db, user_id):
+            raise forbidden("you cannot review your own annotation")
+        audit(db, Actor("user", user_id), "independence.waived_for_god", "episode", ep.id, episode=ep,
+              data={"what": "reviewed own annotation", "revision_id": str(rev.id)})
     for f in findings:
         if f.kind in ("reject", "correction", "flag", "uncertain") and not f.rationale.strip():
             raise invalid("every finding needs a rationale")
@@ -348,12 +358,16 @@ def resolve_adjudication(db: Session, ep: Episode, adj: Adjudication, user_id, d
     if not rationale or len(rationale.strip()) < 10:
         raise invalid("a rationale of at least 10 characters is required for every adjudication decision")
     rev = db.get(AnnotationRevision, adj.revision_id)
-    if rev.author_id == user_id:
+    god = is_god(db, user_id)
+    if rev.author_id == user_id and not god:
         raise forbidden("you cannot adjudicate your own annotation")
     human_reviewers = set(db.scalars(select(ReviewerProvenance.user_id).join(ReviewSubmission, ReviewSubmission.provenance_id == ReviewerProvenance.id)
                                      .where(ReviewSubmission.revision_id == rev.id, ReviewSubmission.reviewer_type == "human")))
-    if user_id in human_reviewers:
+    if user_id in human_reviewers and not god:
         raise forbidden("you reviewed this episode and cannot also adjudicate it")
+    if god and (rev.author_id == user_id or user_id in human_reviewers):
+        audit(db, Actor("user", user_id), "independence.waived_for_god", "episode", ep.id, episode=ep,
+              data={"what": "adjudicated own annotation or review", "revision_id": str(rev.id)})
     actor = Actor("user", user_id)
     schema = schema_for(db, ep).definition
     result_rev = None

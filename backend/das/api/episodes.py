@@ -199,7 +199,7 @@ def assign_episode(db: Session, ep: Episode, body: AssignBody, act: Actor) -> No
         if ep.state not in ("ready", "assigned", "annotating", "rework"):
             raise conflict(f"an annotator cannot be (re)assigned while the episode is '{ep.state}'")
         reviewers = set(db.scalars(select(ReviewAssignment.reviewer_id).where(ReviewAssignment.episode_id == ep.id, ReviewAssignment.status != "cancelled")))
-        if body.annotator_id in reviewers or body.annotator_id == body.reviewer_id:
+        if (body.annotator_id in reviewers or body.annotator_id == body.reviewer_id) and not svc_review.is_god(db, body.annotator_id):
             raise invalid("annotator and reviewer must be different people", code="reviewer_not_independent")
         cur = db.scalar(select(AnnotationAssignment).where(AnnotationAssignment.episode_id == ep.id, AnnotationAssignment.status == "active"))
         if cur is None or cur.annotator_id != body.annotator_id:

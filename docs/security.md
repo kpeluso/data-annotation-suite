@@ -61,8 +61,10 @@ owner, organization admin, project admin, annotator, reviewer, adjudicator or cu
   403; as a customer, unshared batches are hidden. The switch itself depends only on the flag, so it is offered in
   every perspective and a god can always switch back.
 - It applies to every project in the organizations the god belongs to, and to no others.
-- Gods can be assigned annotation or review work in any project without holding the role. Separation of duties is
-  unchanged: nobody, god or not, can review an episode they annotated.
+- Gods can be assigned annotation or review work in any project without holding the role.
+- **Gods are exempt from separation of duties**: a god may annotate, review and adjudicate the same episode. Everyone
+  else is still refused. Each time a god does this an `independence.waived_for_god` audit event is written, so
+  self-reviewed episodes can be found. Treat quality figures for such episodes as demo data, not independent review.
 - Every action is still recorded under the god's own account; each switch is an audit event
   (`god.perspective_changed`), as are `god.granted` / `god.revoked`.
 

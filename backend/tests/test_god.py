@@ -5,7 +5,7 @@ from das import cli
 from das.db import session_scope
 from das.models import AuditEvent
 from tests.conftest import Session
-from tests.helpers import annotate, blind, make_episode, new_batch
+from tests.helpers import annotate, blind, final, make_episode, new_batch, wait_state
 
 
 def view(s, v, expect=200):
@@ -60,27 +60,46 @@ def test_only_gods_can_switch_and_the_switch_is_always_offered(world):
     assert "god" not in god.get("/api/auth/me")
 
 
-def test_a_god_can_do_the_work_of_each_role_but_not_review_their_own(world):
+def test_a_god_can_annotate_review_and_adjudicate_the_same_episode(world):
     cli.set_god("zeus@acme.test")
     god = Session(world["app"], "zeus@acme.test")
     gid = god.user["id"]
+    w = {**world, "annotator": god, "reviewer": god}
     view(god, "project_admin")
     b = new_batch(world, "god batch")
     ep = make_episode(world, b["id"], "god ep", cameras=("front",), telemetry=False)
+    ep2 = make_episode(world, b["id"], "god ep 2", cameras=("front",), telemetry=False)
 
-    god.post(f"/api/episodes/{ep}/assign", {"annotator_id": gid, "reviewer_id": world["reviewer"].user["id"]})   # assigns self
-    r = god.c.post(f"/api/episodes/{ep}/assign", json={"reviewer_id": gid})
-    assert r.status_code == 422 and r.json()["code"] == "reviewer_not_independent"      # separation of duties holds
+    # everyone else is still bound by the independence rule
+    r = world["owner"].c.post(f"/api/episodes/{ep}/assign", json={"annotator_id": world["annotator"].user["id"],
+                                                                  "reviewer_id": world["annotator"].user["id"]})
+    assert r.status_code == 422 and r.json()["code"] == "reviewer_not_independent"
+    for e in (ep, ep2):
+        god.post(f"/api/episodes/{e}/assign", {"annotator_id": gid, "reviewer_id": gid})          # a god may be both
 
     assert god.get("/api/me/queue")["annotate"] == []                 # as an admin, the annotation queue is not shown
     view(god, "annotator")
-    assert [e["id"] for e in god.get("/api/me/queue")["annotate"]] == [ep]
-    annotate({**world, "annotator": god}, ep)
-    assert god.c.post(f"/api/episodes/{ep}/review/blind", json={"payload": {"episode_labels": {}, "items": []}}).status_code in (403, 404)
+    assert {e["id"] for e in god.get("/api/me/queue")["annotate"]} == {ep, ep2}
+    annotate(w, ep)
+    annotate(w, ep2)
 
-    view(god, "adjudicator")                                          # no assignment needed: sees the adjudication queue
-    assert god.get("/api/me/queue") == {"annotate": [], "review": [], "adjudicate": []}
+    view(god, "reviewer")                                             # reviews their own annotation
+    assert {e["id"] for e in god.get("/api/me/queue")["review"]} == {ep, ep2}
+    assert god.get(f"/api/episodes/{ep}/annotation").get("blinded") is True      # blind pass still comes first
+    blind(w, ep)
+    final(w, ep, "approve")
+    wait_state(world["owner"], ep, "episode_approved")
+
+    blind(w, ep2, labels={"outcome": "failure", "usable": True})      # disagreement -> adjudication, which the god also decides
+    final(w, ep2, "approve")
+    wait_state(world["owner"], ep2, "adjudication")
+    view(god, "adjudicator")
+    assert [e["id"] for e in god.get("/api/me/queue")["adjudicate"]] == [ep2]
+    god.post(f"/api/episodes/{ep2}/adjudication/resolve", {"decision": "accept_annotator", "rationale": "the annotation is correct as submitted"})
+
+    with session_scope() as db:
+        waived = [e.data["what"] for e in db.scalars(select(AuditEvent).where(AuditEvent.action == "independence.waived_for_god"))]
+    assert waived.count("reviewed own annotation") == 2 and "adjudicated own annotation or review" in waived
+
     view(god, "customer")
     assert god.c.get(f"/api/batches/{b['id']}").status_code == 404    # unshared batches stay hidden from customers
-    view(god, "reviewer")
-    blind(world, ep)                                                  # the real reviewer is unaffected

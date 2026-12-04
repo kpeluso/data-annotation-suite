@@ -280,10 +280,11 @@ Accounts flagged as gods see a gold **View as** switch in the top bar, on every 
 1. Pick **Annotator**, **Reviewer**, **Adjudicator**, **Customer**, **Project admin**, **Organization admin** or
    **Organization owner**. The page reloads at *My work* and the whole site (menus, queues, permissions) is that role's.
 2. Pick **Myself (real roles)** to go back.
-3. To do annotation or review work as a god: switch to *Project admin*, open a batch, and assign an episode to
-   yourself (gods are listed in the annotator and reviewer pickers). Then switch to *Annotator* or *Reviewer*; the
-   episode is in your queue. Adjudication needs no assignment.
-4. You still cannot review an episode you annotated yourself. That rule has no exceptions.
+3. To run the whole loop alone: switch to *Project admin*, open a batch, and assign an episode to yourself as both
+   annotator and reviewer (gods are listed in both pickers). Switch to *Annotator* and submit; switch to *Reviewer*
+   and review it (the blind pass still comes first); if it goes to adjudication, switch to *Adjudicator* and decide.
+4. Only gods may review or adjudicate their own work. Each time it happens it is written to the audit trail
+   (`independence.waived_for_god`).
 
 Grant or remove the flag on the server: `scripts/prod.sh cli set-god --email someone@example.com` (add `--off`).
 
