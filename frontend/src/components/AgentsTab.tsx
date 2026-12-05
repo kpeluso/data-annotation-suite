@@ -29,7 +29,7 @@ function estimate(role: AgentRole, frames: number, p: { input_per_mtok: number; 
   return calls * ((frames * 700 + 4000) * p.input_per_mtok + 2500 * p.output_per_mtok) / 1e6;
 }
 
-export default function AgentsTab({ project }: { project: Project }) {
+export default function AgentsTab({ project, onProjectChanged }: { project: Project; onProjectChanged: () => Promise<void> }) {
   const [view, setView] = useState('agents');
   const [openRun, setOpenRun] = useState<string | null>(null);
   const agents = useApi<Agent[]>(`/api/projects/${project.id}/agents`, { pollMs: 5000, pollWhile: (d) => d.some((a) => ACTIVE.has(a.stats?.last_run?.status || '')) });
@@ -45,7 +45,7 @@ export default function AgentsTab({ project }: { project: Project }) {
     <>
       <Tabs small value={view} onChange={setView} tabs={[{ key: 'agents', label: 'Agents' }, { key: 'log', label: 'Activity log' }]} />
       {view === 'agents' && (
-        <AgentList project={project} agents={agents} options={options.data} onNew={() => setEditing('new')} onEdit={setEditing}
+        <AgentList project={project} agents={agents} options={options.data} onPolicyChanged={async () => { await onProjectChanged(); await options.reload(); }} onNew={() => setEditing('new')} onEdit={setEditing}
           onLog={(a) => { setLogAgent(a.id); setView('log'); }} />
       )}
       {view === 'log' && <ActivityLog project={project} agents={agents.data || []} agentId={logAgent} setAgentId={setLogAgent} onOpenRun={setOpenRun} />}
@@ -60,8 +60,8 @@ export default function AgentsTab({ project }: { project: Project }) {
 }
 
 // ------------------------------------------------------------------ list
-function AgentList({ project, agents, options, onNew, onEdit, onLog }: {
-  project: Project; agents: ReturnType<typeof useApi<Agent[]>>; options: AgentOptions | undefined; onNew: () => void; onEdit: (a: Agent) => void; onLog: (a: Agent) => void;
+function AgentList({ project, agents, options, onPolicyChanged, onNew, onEdit, onLog }: {
+  project: Project; onPolicyChanged: () => Promise<void>; agents: ReturnType<typeof useApi<Agent[]>>; options: AgentOptions | undefined; onNew: () => void; onEdit: (a: Agent) => void; onLog: (a: Agent) => void;
 }) {
   const [testing, setTesting] = useState<string | null>(null);
   const [tested, setTested] = useState<{ id: string; ok: boolean; message: string } | null>(null);
@@ -76,6 +76,15 @@ function AgentList({ project, agents, options, onNew, onEdit, onLog }: {
     await patch(`/api/agents/${a.id}`, { enabled: !a.enabled });
     await agents.reload();
   });
+  // "External AI" is a project setting; it can be changed right here as well as under Project settings
+  const [policy, setPolicy] = useState<boolean | null>(null);
+  const setExternal = useAction(async () => {
+    if (policy === null) return;
+    await patch(`/api/projects/${project.id}`, { name: project.name, description: project.description || '', settings: { ...(project.settings || {}), external_ai: policy } });
+    setPolicy(null);
+    await onPolicyChanged();
+  });
+  const license = typeof project.settings?.data_license === 'string' ? project.settings.data_license : '';
   const [removing, setRemoving] = useState<Agent | null>(null);
   const remove = useAction(async () => {
     if (!removing) return;
@@ -94,7 +103,25 @@ function AgentList({ project, agents, options, onNew, onEdit, onLog }: {
         assignment dialogs of a batch (Batch → Episodes → Assign / Bulk assign). Assigning an episode to an agent starts it; everything it does is recorded in the activity log.
       </p>
       {options && !options.external_ai_allowed && (
-        <p className="note note-warn">This project does not allow its media to be sent to outside AI providers (Project settings → External AI), so only agents on the built-in mock can run here.</p>
+        <div className="note note-warn">
+          Outside AI providers are switched off for this project, so only agents on the built-in mock can run here. Agents on real models cannot be assigned.
+          <div className="under"><button className="btn small" onClick={() => setPolicy(true)}>Allow outside AI providers…</button><span className="muted">Also under Project settings → External AI.</span></div>
+        </div>
+      )}
+      {options && options.external_ai_allowed && (
+        <p className="muted small">Outside AI providers are allowed for this project: agents on real models send sampled frames and annotations to their provider. <button className="linkish" onClick={() => setPolicy(false)}>Switch off</button></p>
+      )}
+      {policy !== null && (
+        <Confirm title={policy ? 'Allow outside AI providers for this project?' : 'Switch outside AI providers off?'} confirmLabel={policy ? 'Allow' : 'Switch off'} danger={policy}
+          busy={setExternal.busy} error={setExternal.error} onConfirm={() => setExternal.run()} onClose={() => { setPolicy(null); setExternal.clearError(); }}>
+          {policy ? (
+            <>
+              <p>Agents on real models will send sampled video frames, task instructions and annotations of “{project.name}” to their model provider (OpenRouter, Anthropic or the endpoint you configured). Only allow this if the data terms permit it.</p>
+              {license && <p className="note note-warn"><strong>Data licence recorded for this project:</strong> {license}</p>}
+            </>
+          ) : <p>Agents on real models can no longer be assigned or run in “{project.name}”. Runs in progress fail with the reason <span className="mono">external_ai_not_allowed</span>. Mock agents are unaffected.</p>}
+          <p className="muted small">The change is recorded in the audit log.</p>
+        </Confirm>
       )}
       {options && <p className="muted small">Agents that use the server’s own API key share a server-wide cap: {usd(options.server.spent_usd)} of {usd(options.server.spend_cap_usd)} used. Agents with their own key are limited only by their own spend limit.</p>}
       {agents.loading && !agents.data && <Loading />}

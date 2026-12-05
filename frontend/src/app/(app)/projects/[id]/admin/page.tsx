@@ -44,7 +44,7 @@ export default function ProjectAdminPage() {
         tabs={[{ key: 'members', label: 'Members & roles' }, { key: 'agents', label: 'AI agents' }, { key: 'schemas', label: 'Task schemas' }, { key: 'policies', label: 'QA policies' }, { key: 'settings', label: 'Project settings' }, { key: 'integrations', label: 'Integrations' }]}
       />
       {tab === 'members' && <MembersTab project={p} />}
-      {tab === 'agents' && <AgentsTab project={p} />}
+      {tab === 'agents' && <AgentsTab project={p} onProjectChanged={project.reload} />}
       {tab === 'schemas' && <SchemasTab project={p} />}
       {tab === 'policies' && <PoliciesTab project={p} />}
       {tab === 'settings' && <SettingsTab project={p} onSaved={project.reload} />}
