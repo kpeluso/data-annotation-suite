@@ -49,10 +49,10 @@ export function TaskInstruction({ text }: { text: string | undefined | null }) {
 
 export function ProvenanceLine({ r }: { r: Review }) {
   const p = r.provenance;
-  const who = r.reviewer_type === 'human' ? (p.reviewer ? p.reviewer.display_name || p.reviewer.email : 'Human reviewer') : [p.provider, p.model].filter(Boolean).join(' / ') || r.reviewer_type;
+  const who = r.reviewer_type === 'agent' ? `${p.reviewer?.display_name || 'AI agent'} (${p.model || 'model unknown'})` : r.reviewer_type === 'human' ? (p.reviewer ? p.reviewer.display_name || p.reviewer.email : 'Human reviewer') : [p.provider, p.model].filter(Boolean).join(' / ') || r.reviewer_type;
   return (
     <div className="prov">
-      <Chip tone={r.reviewer_type === 'human' ? 'blue' : 'violet'}>{r.reviewer_type}</Chip>
+      <Chip tone={r.reviewer_type === 'human' ? 'blue' : r.reviewer_type === 'agent' ? 'teal' : 'violet'}>{r.reviewer_type === 'agent' ? 'AI agent' : r.reviewer_type}</Chip>
       <strong>{who}</strong>
       {r.reviewer_type !== 'human' && (
         <span className="muted small mono">

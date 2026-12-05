@@ -48,5 +48,9 @@ for d in sorted(glob.glob(os.path.join(ROOT, "*"))):
                    "meta": {"source": f"psdn-ai/{ds}", "sample_id": sid, "title": m.get("title"), "tags": m.get("tags"),
                             "features": m.get("features"), "pii_status": m.get("pii_status")}}, open(os.path.join(ed, "episode.json"), "w"))
     r = cli.import_dataset("mp4_json", stage, name, "Preview samples", owner, TERMS, False, limit=3)
+    with session_scope() as db:   # the preview terms forbid sending clips to model providers: AI agents may only use the mock here
+        pr = db.scalar(select(Project).where(Project.name == name))
+        if pr is not None:
+            pr.settings = {**(pr.settings or {}), "external_ai": False}
     print(name, "->", len(r["episodes"]), "episodes")
     shutil.rmtree(stage, ignore_errors=True)

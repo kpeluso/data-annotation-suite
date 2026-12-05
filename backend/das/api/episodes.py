@@ -9,11 +9,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import agents as agent_svc
 from .. import storage, svc_media, svc_review
 from ..audit import Actor, audit
 from ..db import get_db
 from ..errors import conflict, invalid, not_found
-from ..models import (Adjudication, AnnotationAssignment, Batch, Episode, MediaArtifact, MediaAsset, MediaStream, Project,
+from ..models import (Adjudication, AgentRun, AnnotationAssignment, Batch, Episode, MediaArtifact, MediaAsset, MediaStream, Project,
                       ProjectMembership, ReviewAssignment, SensorStream, User, WorkflowTransition)
 from ..statemachine import transition_episode
 from .auth import user_json
@@ -72,10 +73,19 @@ def list_episodes(batch_id: uuid.UUID, state: str | None = None, p: Principal = 
             AnnotationAssignment.episode_id.in_(ids), AnnotationAssignment.status == "active"))}
         rev = {a.episode_id: a.reviewer_id for a in db.scalars(select(ReviewAssignment).where(
             ReviewAssignment.episode_id.in_(ids), ReviewAssignment.status != "cancelled").order_by(ReviewAssignment.created_at))}
-        users = {u.id: user_json(u) for u in db.scalars(select(User).where(User.id.in_(set(ann.values()) | set(rev.values()) or {uuid.uuid4()})))}
+        adj = {e.id: e.adjudicator_id for e in eps if e.adjudicator_id}
+        users = {u.id: user_json(u) for u in db.scalars(select(User).where(User.id.in_(set(ann.values()) | set(rev.values()) | set(adj.values()) or {uuid.uuid4()})))}
+        # the most recent agent run per episode, so the list shows what the pipeline is doing (and why it stopped)
+        runs: dict = {}
+        for r in db.scalars(select(AgentRun).where(AgentRun.episode_id.in_(ids)).order_by(AgentRun.created_at.desc())):
+            runs.setdefault(r.episode_id, r)
         for e, o in zip(eps, out):
             o["annotator"] = users.get(ann.get(e.id))
             o["reviewer"] = users.get(rev.get(e.id))
+            o["adjudicator"] = users.get(adj.get(e.id))
+            r = runs.get(e.id)
+            o["agent_run"] = {"id": str(r.id), "role": r.role, "status": r.status, "error_code": r.error_code, "error": r.error,
+                              "summary": r.summary, "at": r.finished_at or r.started_at or r.created_at} if r else None
     return out
 
 
@@ -107,6 +117,7 @@ def get_episode_detail(episode_id: uuid.UUID, p: Principal = Depends(current_pri
                         .order_by(ReviewAssignment.created_at.desc()))
         out["annotator"] = uj(ann.annotator_id) if ann else None
         out["reviewer"] = uj(rev.reviewer_id) if rev else None
+        out["adjudicator"] = uj(ep.adjudicator_id)
         out["review_status"] = rev.status if rev else None
         out["transitions"] = [{"from": t.from_state, "to": t.to_state, "at": t.created_at, "actor_type": t.actor_type, "actor": uj(t.actor_id),
                                "reason": t.reason, "context": t.context}
@@ -182,10 +193,22 @@ def finalize_ingest(episode_id: uuid.UUID, p: Principal = Depends(current_princi
 class AssignBody(BaseModel):
     annotator_id: uuid.UUID | None = None
     reviewer_id: uuid.UUID | None = None
+    adjudicator_id: uuid.UUID | None = None   # optional; when it is an AI agent, the agent decides disputes on this episode
 
 
 def _has_role(db: Session, user_id, project_id, role: str) -> bool:
     pr = db.get(Project, project_id)
+    u = db.get(User, user_id)
+    if u is not None and u.is_agent:   # an agent can be picked only while it is switched on and the project allows its provider
+        a = agent_svc.agent_for_user(db, user_id, project_id)
+        if a is None or a.role != role:
+            return False
+        if not a.enabled:
+            raise invalid(f"the agent “{a.name}” is switched off; enable it on the Agents tab first", code="agent_disabled")
+        if a.provider != "mock" and not agent_svc.external_ai_allowed(pr):
+            raise invalid("this project does not allow its media to be sent to outside AI providers (Project settings → External AI)",
+                          code="external_ai_not_allowed")
+        return True
     if pr is not None and is_god_in_org(db, user_id, pr.org_id):
         return True  # a god can be given any work; who-may-review-whom is still enforced below
     return db.scalar(select(ProjectMembership.id).where(ProjectMembership.project_id == project_id, ProjectMembership.user_id == user_id,
@@ -219,6 +242,21 @@ def assign_episode(db: Session, ep: Episode, body: AssignBody, act: Actor) -> No
         cur = db.scalar(select(ReviewAssignment).where(ReviewAssignment.episode_id == ep.id, ReviewAssignment.status.in_(("pending", "active", "blind_submitted"))))
         if cur is None or cur.reviewer_id != body.reviewer_id:
             svc_review.assign_reviewer(db, ep, body.reviewer_id, act)
+    if body.adjudicator_id and body.adjudicator_id != ep.adjudicator_id:
+        if not _has_role(db, body.adjudicator_id, ep.project_id, "adjudicator"):
+            raise invalid("that user does not have the adjudicator role in this project")
+        if ep.state in ("episode_approved", "batch_qa", "accepted", "rejected", "exported", "indeterminate"):
+            raise conflict(f"an adjudicator cannot be assigned while the episode is '{ep.state}'")
+        db.flush()
+        involved = set(db.scalars(select(AnnotationAssignment.annotator_id).where(AnnotationAssignment.episode_id == ep.id, AnnotationAssignment.status == "active"))) \
+            | set(db.scalars(select(ReviewAssignment.reviewer_id).where(ReviewAssignment.episode_id == ep.id, ReviewAssignment.status != "cancelled")))
+        if body.adjudicator_id in involved and not svc_review.is_god(db, body.adjudicator_id):
+            raise invalid("the adjudicator must be someone other than the annotator and the reviewer", code="adjudicator_not_independent")
+        audit(db, act, "adjudication.assigned", "episode", ep.id, episode=ep,
+              data={"adjudicator_id": str(body.adjudicator_id), "replaced": str(ep.adjudicator_id) if ep.adjudicator_id else None})
+        ep.adjudicator_id = body.adjudicator_id
+    # if the person now responsible for the episode's current step is an AI agent, start it
+    agent_svc.kick(db, ep, "assigned")
 
 
 @router.post("/episodes/{episode_id}/assign")
@@ -231,6 +269,7 @@ def assign(episode_id: uuid.UUID, body: AssignBody, p: Principal = Depends(curre
 class BulkAssignBody(BaseModel):
     annotator_ids: list[uuid.UUID] = []
     reviewer_ids: list[uuid.UUID] = []
+    adjudicator_ids: list[uuid.UUID] = []
     only_unassigned: bool = True
 
 
@@ -242,7 +281,9 @@ def bulk_assign(batch_id: uuid.UUID, body: BulkAssignBody, p: Principal = Depend
     done, skipped = 0, []
     for i, ep in enumerate(eps):
         has_ann = db.scalar(select(AnnotationAssignment.annotator_id).where(AnnotationAssignment.episode_id == ep.id, AnnotationAssignment.status == "active"))
-        has_rev = db.scalar(select(ReviewAssignment.id).where(ReviewAssignment.episode_id == ep.id, ReviewAssignment.status != "cancelled"))
+        has_rev_user = db.scalar(select(ReviewAssignment.reviewer_id).where(ReviewAssignment.episode_id == ep.id, ReviewAssignment.status != "cancelled")
+                                 .order_by(ReviewAssignment.created_at.desc()))
+        has_rev = has_rev_user is not None
         ann = None if (has_ann and body.only_unassigned) or not body.annotator_ids else body.annotator_ids[i % len(body.annotator_ids)]
         eff_ann = ann or has_ann
         rev = None
@@ -251,8 +292,15 @@ def bulk_assign(batch_id: uuid.UUID, body: BulkAssignBody, p: Principal = Depend
             rev = cands[0] if cands else None
             if rev is None:
                 skipped.append({"episode_id": str(ep.id), "reason": "no independent reviewer available"})
-        if ann or rev:
-            assign_episode(db, ep, AssignBody(annotator_id=ann, reviewer_id=rev), actor(p))
+        adj = None
+        if body.adjudicator_ids and not (ep.adjudicator_id and body.only_unassigned):
+            taken = {eff_ann, rev or has_rev_user}
+            cands = [a for a in body.adjudicator_ids[i % len(body.adjudicator_ids):] + body.adjudicator_ids[:i % len(body.adjudicator_ids)] if a not in taken]
+            adj = cands[0] if cands else None
+            if adj is None:
+                skipped.append({"episode_id": str(ep.id), "reason": "no independent adjudicator available"})
+        if ann or rev or adj:
+            assign_episode(db, ep, AssignBody(annotator_id=ann, reviewer_id=rev, adjudicator_id=adj), actor(p))
             done += 1
     return {"assigned": done, "considered": len(eps), "skipped": skipped}
 

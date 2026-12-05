@@ -59,6 +59,20 @@ Watch `docker system df` and the MinIO volume: HLS derivatives are roughly 0.5-1
 | `S3_ACCESS_KEY/SECRET` | MinIO root credentials: change both in `.env`, restart minio, api, worker | outstanding presigned URLs stop working (15 min lifetime anyway) |
 | Database password | rotate in Supabase, update `DATABASE_URL`, restart api + worker | brief reconnect |
 | VLM / Argus / Snowflake / Cloudflare tokens | update `.env`, restart the consumer | none |
+| `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` (AI agents) | update `.env`, `scripts/prod.sh restart api worker` | none; runs in flight fail with `provider_auth_failed` and can be retried from the agent log |
+| An agent's own API key | Project admin -> AI agents -> Edit -> paste the new key | none |
+| `AGENT_KEY_SECRET` (or `SESSION_SECRET` when it is unset) | change in `.env`, restart api + worker, then re-enter every agent's own key | stored agent keys can no longer be decrypted: runs fail with `api_key_unreadable` until the key is entered again |
+
+## AI agents
+
+- Where to look: *Project admin -> AI agents -> Activity log*. "Runs" has one row per piece of work with its outcome or
+  failure reason; open a run for every step (frames, prompts, model answers, validation, cost). Search covers all of it.
+- A failed or handed-over run never moves the episode: it stays where it was, assigned to the agent. Either fix the
+  cause and press *Retry this work*, or reassign the episode to a person on the batch page.
+- Spend: each agent has its own limit (hard stop, checked before every call). Agents on the server's key also share
+  `AGENT_PLATFORM_MAX_SPEND_USD`. Both are raised without a restart (agent: Edit; server cap: `.env` + restart).
+- Temporary provider problems (429, 5xx, timeouts) are retried 3 times with backoff, then the run fails with the reason.
+- A new release that adds an event subject updates the worker's NATS consumer on start (see `worker.py`).
 
 ## Common procedures
 

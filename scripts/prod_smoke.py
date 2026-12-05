@@ -3,7 +3,7 @@
 Goes through the real ingress (HTTPS on the Tailscale address), the real database and object storage: creates a
 throw-away organization "Smoke test <timestamp>", uploads two generated camera clips plus telemetry through presigned
 URLs, waits for the worker to transcode them, fetches the HLS playlist and one segment through the authenticated media
-gateway, checks that developer endpoints are hidden, and logs out. E-mail is NOT exercised: the session is minted directly in the database for a
+gateway, checks that developer endpoints are hidden, lets AI agents on the free built-in mock annotate and review the episode, and logs out. E-mail is NOT exercised: the session is minted directly in the database for a
 synthetic address under the reserved .invalid domain. The smoke organization is left in place (the audit trail is
 append-only) and is invisible to every real user.
 """
@@ -103,6 +103,23 @@ for path in ("/api/dev/mailbox", "/api/docs", "/metrics"):
     if (code := c.get(path).status_code) != 404:
         sys.exit(f"FAIL {path} is exposed ({code})")
 step("developer mailbox, API docs and metrics are not exposed")
+# AI agents on the built-in mock provider (no model is called, nothing is spent): assignment alone must carry the
+# episode through annotation and review, and the activity log must tell the story.
+ag = {r: call("POST", f"/api/projects/{pid}/agents", {"name": f"Smoke {r}", "role": r, "provider": "mock", "model": "mock/agree"})
+      for r in ("annotator", "reviewer", "adjudicator")}
+call("POST", f"/api/episodes/{ep['id']}/assign", {k + "_id": v["user_id"] for k, v in ag.items()})
+t0 = time.time()
+while (st := call("GET", f"/api/episodes/{ep['id']}")["state"]) != "episode_approved":
+    if time.time() - t0 > 180:
+        runs = call("GET", f"/api/projects/{pid}/agent-runs")
+        sys.exit(f"FAIL agents did not finish: episode is '{st}'; runs: {[(r['role'], r['status'], r['error']) for r in runs]}")
+    time.sleep(1)
+runs = call("GET", f"/api/projects/{pid}/agent-runs")
+if sorted((r["role"], r["status"]) for r in runs) != [("annotator", "succeeded"), ("reviewer", "succeeded")]:
+    sys.exit(f"FAIL unexpected agent runs: {[(r['role'], r['status'], r['error']) for r in runs]}")
+if not call("GET", f"/api/projects/{pid}/agent-events?q=independent+pass") or call("GET", f"/api/projects/{pid}/agent-events?level=error"):
+    sys.exit("FAIL agent activity log: search found nothing, or errors were logged")
+step(f"mock AI agents annotated and reviewed the episode in {time.time() - t0:.0f}s; the activity log is searchable")
 call("POST", "/api/auth/logout")
 if c.get("/api/auth/me").status_code != 401:
     sys.exit("FAIL session still valid after logout")

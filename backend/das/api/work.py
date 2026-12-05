@@ -48,7 +48,8 @@ def reviews_for(db: Session, revision_id, *, human: bool = True, machine: bool =
     q = select(ReviewSubmission).where(ReviewSubmission.revision_id == revision_id).order_by(ReviewSubmission.created_at)
     out = []
     for s in db.scalars(q):
-        if (s.reviewer_type == "human" and not human) or (s.reviewer_type != "human" and not machine) or (final_only and s.phase != "final"):
+        assigned = s.reviewer_type in svc_review.ASSIGNED_REVIEWER_TYPES   # a person or an AI agent holding the reviewer assignment
+        if (assigned and not human) or (not assigned and not machine) or (final_only and s.phase != "final"):
             continue
         out.append(review_json(db, s, identity))
     return out

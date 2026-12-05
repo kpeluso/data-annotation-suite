@@ -288,6 +288,28 @@ Accounts flagged as gods see a gold **View as** switch in the top bar, on every 
 
 Grant or remove the flag on the server: `scripts/prod.sh cli set-god --email someone@example.com` (add `--off`).
 
+### 6.7 AI agents (automatic annotation, review, adjudication)
+
+Free to try: the steps below use the built-in mock, which calls no model.
+
+1. *Project admin -> AI agents -> New agent*. Create three agents, one per role, each with provider **Built-in mock**
+   and model `mock/agree`. (The wizard pre-fills the suggested real models and limits; switch the provider to the mock.)
+2. Open a batch with episodes in state *ready* -> **Bulk assign**. Tick the AI annotator, the AI reviewer and the AI
+   adjudicator -> *Assign round-robin*. Nothing else is needed.
+3. Watch the Episodes list: each row shows "AI annotator working", then "AI reviewer working", and ends *Approved*.
+4. *Project admin -> AI agents -> Activity log*: one run per step. Open a reviewer run: the first prompt (independent
+   pass) does not contain the annotation, the second does. Search for an episode name or a word such as "validation".
+5. Failures with reasons: create an annotator on `mock/invalid-output` (fails validation after the repair rounds), one on
+   `mock/unavailable` (provider down: 3 attempts, then fails), or give an agent a $0 spend limit. Assign an episode to
+   each. The batch row shows the reason in red; the log has the detail; *Retry this work* re-queues it after you fix the cause.
+6. Disputes: a reviewer on `mock/disagree` sends the episode to adjudication, where the AI adjudicator decides;
+   an adjudicator on `mock/low-confidence` declines and leaves it to a person.
+7. With a real model: create the agent with OpenRouter (server key or your own), press **Test** (one tiny call),
+   then assign a single episode before a whole batch. Sampled frames are sent to the provider.
+
+Note: the default QA policy requires human review of every episode, so a batch reviewed only by agents is recommended
+for *rework* at the gate. Change the `human_review_coverage` threshold in the policy, or override the gate with a reason.
+
 ## 7. Test scenarios
 
 ### 7.1 Disagreement -> adjudication -> reflected everywhere

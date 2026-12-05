@@ -36,3 +36,16 @@
 
 **Dataset coverage** - see `dataset-validation-report.md`: PSDN samples were gated and skipped; RH20T was not
 downloaded; pickle-based annotation stores are intentionally unsupported.
+
+**AI agents**
+- Verified end to end with the built-in mock provider and with unit tests of the OpenRouter/OpenAI-style client against
+  recorded response shapes. No paid model call was made while building this: the Anthropic path and real-model output
+  quality are untested here. Use *Test* on an agent, then try one episode, before a whole batch.
+- Agents see sampled still frames of (by default) one camera: no audio, no telemetry values, no motion between frames.
+  Segment boundaries are therefore only as precise as the frame spacing (episode length / frames per call).
+- Agents cannot produce mask, keypoint or polygon items; such tracks are left empty (pre-annotation suggestions on them are kept).
+- The suggested models are a price-tier and model-family judgement, not the result of a benchmark on your data.
+- The spend limit reserves a worst-case cost before each call from token estimates; for providers that do not report
+  cost, the recorded cost is tokens x list price and can differ slightly from the invoice. Set a limit in the provider console too.
+- One model call at a time per run; a batch of N episodes runs through the single worker's workflow queue, not in bulk/batch API mode.
+- The default QA policy still demands human review coverage (see integrations.md).

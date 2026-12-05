@@ -16,6 +16,14 @@ from .statemachine import transition_episode
 from .svc_annotation import create_system_revision, schema_for, stream_names
 
 COMPARABLE_FIELD_TYPES = ("enum", "bool", "number")
+# The assigned reviewer's own review: a person ("human") or an AI agent acting through its user ("agent").
+# Everything else (deterministic, vlm, sam, argus) is an unassigned machine check that runs on every submission.
+ASSIGNED_REVIEWER_TYPES = ("human", "agent")
+
+
+def reviewer_kind(db: Session, user_id) -> str:
+    u = db.get(User, user_id) if user_id else None
+    return "agent" if (u is not None and u.is_agent) else "human"
 
 
 def policy_for(db: Session, ep_or_batch) -> tuple[QAPolicyVersion | None, dict]:
@@ -150,7 +158,15 @@ def is_blinded(db: Session, ep: Episode, user_id) -> bool:
     return asg is not None and asg.status in ("pending", "active")
 
 
-def submit_blind(db: Session, ep: Episode, user_id, payload: dict) -> ReviewSubmission:
+def _assigned_result(db: Session, user_id, machine: dict | None, **kw) -> ReviewResult:
+    """A ReviewResult for the assigned reviewer. `machine` carries an agent's model provenance."""
+    m = machine or {}
+    return ReviewResult(reviewer_type=reviewer_kind(db, user_id), provider=m.get("provider"), model=m.get("model"),
+                        model_version=m.get("model_version"), rubric_version=m.get("rubric_version"),
+                        raw_output=m.get("raw_output") or {}, duration_ms=m.get("duration_ms"), **kw)
+
+
+def submit_blind(db: Session, ep: Episode, user_id, payload: dict, machine: dict | None = None) -> ReviewSubmission:
     asg = my_review_assignment(db, ep, user_id)
     if asg is None or ep.state != "independent_review":
         raise forbidden("you have no open review for this episode")
@@ -166,14 +182,15 @@ def submit_blind(db: Session, ep: Episode, user_id, payload: dict) -> ReviewSubm
     issues = [i for i in anno.validate_payload(schema, payload, ep.duration_s, stream_names(db, ep), final=False) if i["severity"] == "error"]
     if issues:
         raise invalid("your independent pass has validation errors", {"issues": issues}, "validation_failed")
-    res = ReviewResult(reviewer_type="human", verdict="uncertain", summary="independent (blind) pass",
-                       inputs={"revision_id": str(asg.revision_id), "blind": True})
+    res = _assigned_result(db, user_id, machine, verdict="uncertain", summary="independent (blind) pass",
+                           inputs={"revision_id": str(asg.revision_id), "blind": True, **((machine or {}).get("inputs") or {})})
     sub = record_review(db, ep, asg.revision_id, res, user_id=user_id, assignment_id=asg.id, phase="blind", independent_payload=payload)
     asg.status = "blind_submitted"
     return sub
 
 
-def submit_final(db: Session, ep: Episode, user_id, verdict: str, summary: str, findings: list, confidence: float | None) -> ReviewSubmission:
+def submit_final(db: Session, ep: Episode, user_id, verdict: str, summary: str, findings: list, confidence: float | None,
+                 machine: dict | None = None) -> ReviewSubmission:
     asg = my_review_assignment(db, ep, user_id)
     if asg is None or ep.state != "independent_review":
         raise forbidden("you have no open review for this episode")
@@ -190,8 +207,8 @@ def submit_final(db: Session, ep: Episode, user_id, verdict: str, summary: str, 
             raise invalid("every finding needs a rationale")
     if verdict == "reject" and not any(f.kind in ("reject", "correction") for f in findings):
         raise invalid("a reject verdict needs at least one reject/correction finding explaining why")
-    res = ReviewResult(reviewer_type="human", verdict=verdict, summary=summary, findings=findings, confidence=confidence,
-                       inputs={"revision_id": str(rev.id), "payload_sha256": rev.payload_sha256})
+    res = _assigned_result(db, user_id, machine, verdict=verdict, summary=summary, findings=findings, confidence=confidence,
+                           inputs={"revision_id": str(rev.id), "payload_sha256": rev.payload_sha256, **((machine or {}).get("inputs") or {})})
     sub = record_review(db, ep, rev.id, res, user_id=user_id, assignment_id=asg.id, phase="final")
     asg.status = "completed"
     asg.completed_at = datetime.now(timezone.utc)
@@ -274,7 +291,8 @@ def route_after_review(db: Session, ep: Episode, final: ReviewSubmission) -> dic
     first_round = blind is not None and blind.assignment_id == final.assignment_id
     cmp = compare_payloads(schema_for(db, ep).definition, rev.payload, blind.independent_payload if blind else {},
                            r.get("compare_tracks", []), float(r.get("segment_iou_threshold", 0.5)))
-    machine = list(db.scalars(select(ReviewSubmission).where(ReviewSubmission.revision_id == rev.id, ReviewSubmission.reviewer_type != "human")))
+    machine = list(db.scalars(select(ReviewSubmission).where(ReviewSubmission.revision_id == rev.id,
+                                                             ReviewSubmission.reviewer_type.notin_(ASSIGNED_REVIEWER_TYPES))))
     machine_critical = []
     for m in machine:
         for f in db.scalars(select(ReviewFinding).where(ReviewFinding.submission_id == m.id, ReviewFinding.severity == "critical")):
@@ -362,7 +380,7 @@ def resolve_adjudication(db: Session, ep: Episode, adj: Adjudication, user_id, d
     if rev.author_id == user_id and not god:
         raise forbidden("you cannot adjudicate your own annotation")
     human_reviewers = set(db.scalars(select(ReviewerProvenance.user_id).join(ReviewSubmission, ReviewSubmission.provenance_id == ReviewerProvenance.id)
-                                     .where(ReviewSubmission.revision_id == rev.id, ReviewSubmission.reviewer_type == "human")))
+                                     .where(ReviewSubmission.revision_id == rev.id, ReviewSubmission.reviewer_type.in_(ASSIGNED_REVIEWER_TYPES))))
     if user_id in human_reviewers and not god:
         raise forbidden("you reviewed this episode and cannot also adjudicate it")
     if god and (rev.author_id == user_id or user_id in human_reviewers):

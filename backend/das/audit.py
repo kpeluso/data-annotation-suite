@@ -11,6 +11,7 @@ SUBJECTS = [
     "annotation.submitted", "review.requested", "review.completed",
     "adjudication.requested", "adjudication.completed",
     "batch.qa.requested", "batch.qa.completed", "export.requested", "export.completed",
+    "agent.work.requested",
 ]
 
 

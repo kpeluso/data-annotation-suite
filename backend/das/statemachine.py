@@ -41,6 +41,7 @@ EPISODE_TRANSITIONS: dict[tuple[str, str], set[str]] = {
     ("batch_qa", "rework"): {"user", "system"},
     ("accepted", "exported"): {"system"},
 }
+AGENT_STATES = ("assigned", "rework", "independent_review", "adjudication")   # states in which someone has work to do
 EPISODE_STATES = sorted({s for pair in EPISODE_TRANSITIONS for s in pair} | {"indeterminate"})
 # states in which the episode needs no further annotation/review work
 EPISODE_RESOLVED = {"episode_approved", "indeterminate"}
@@ -83,6 +84,9 @@ def transition_episode(db: Session, ep: Episode, to_state: str, actor: Actor, re
                               actor_type=actor.type, actor_id=actor.id, reason=reason, context=context or {}))
     audit(db, actor, "episode.transition", "episode", ep.id, episode=ep, rationale=reason or None,
           data={"from": frm, "to": to_state, **(context or {})})
+    if to_state in AGENT_STATES:   # if an AI agent is responsible for the next step, queue it
+        from . import agents
+        agents.kick(db, ep, f"episode became '{to_state}'")
 
 
 def transition_batch(db: Session, batch: Batch, to_status: str, actor: Actor, reason: str = "",

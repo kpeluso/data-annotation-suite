@@ -92,9 +92,24 @@ async def dispatch_loop(js, stop: asyncio.Event) -> None:
     event re-attaches to the same workflow instead of running it twice."""
     from .workflows import DISPATCH
     subjects = [bus.wire(s) for s in DISPATCH]
-    sub = await js.pull_subscribe(bus.prefix() + ">", durable="workflow-dispatch", config=ConsumerConfig(
-        durable_name="workflow-dispatch", ack_policy=AckPolicy.EXPLICIT, ack_wait=30, max_deliver=MAX_DELIVER,
-        deliver_policy=DeliverPolicy.ALL, filter_subjects=subjects, backoff=[1, 5, 15]))
+    cfg = ConsumerConfig(durable_name="workflow-dispatch", ack_policy=AckPolicy.EXPLICIT, ack_wait=30, max_deliver=MAX_DELIVER,
+                         deliver_policy=DeliverPolicy.ALL, filter_subjects=subjects, backoff=[1, 5, 15])
+    # A durable consumer keeps the subject list it was created with. When a release adds a subject, update it in place
+    # (falls back to re-creating it: redelivered events re-attach to their finished workflows, so nothing runs twice).
+    stream = get_settings().nats_stream
+    try:
+        info = await js.consumer_info(stream, "workflow-dispatch")
+        have = set(info.config.filter_subjects or ([info.config.filter_subject] if info.config.filter_subject else []))
+        if have != set(subjects):
+            try:
+                await js.add_consumer(stream, config=cfg)
+                log.info("workflow-dispatch consumer updated with new subjects")
+            except Exception as e:
+                log.warning("could not update the workflow-dispatch consumer (%s); re-creating it", e)
+                await js.delete_consumer(stream, "workflow-dispatch")
+    except Exception:
+        pass  # does not exist yet: created below
+    sub = await js.pull_subscribe(bus.prefix() + ">", durable="workflow-dispatch", config=cfg)
     while not stop.is_set():
         try:
             msgs = await sub.fetch(20, timeout=1)

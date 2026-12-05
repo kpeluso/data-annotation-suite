@@ -92,6 +92,12 @@ class Settings(BaseSettings):
     sam_ledger_path: str = ""           # default: <WORK_DIR>/sam-usage.jsonl
     # Shortcut: an OpenRouter key alone switches the VLM reviewer on (OpenAI-compatible endpoint, Claude by default).
     openrouter_api_key: str = ""
+    # AI agents (annotator / reviewer / adjudicator), configured per project in the app. Keys here are the server-wide
+    # defaults; an agent may instead carry its own key (encrypted in the database with AGENT_KEY_SECRET).
+    anthropic_api_key: str = ""               # optional server-wide key for agents that use the Anthropic provider
+    agent_key_secret: str = ""                # encrypts keys entered in the app; defaults to SESSION_SECRET
+    agent_platform_max_spend_usd: float = 10.0  # hard stop for ALL agents that use a server-wide key, on top of each agent's own limit
+    agent_allow_private_base_urls: bool = False  # allow an OpenAI-compatible agent to call a private/loopback address (e.g. local Ollama)
     argus_base_url: str = ""
     argus_api_key: str = ""
     cvat_base_url: str = ""

@@ -69,6 +69,8 @@ def request_link(body: LinkRequest, request: Request, db: Session = Depends(get_
     now = datetime.now(timezone.utc)
     invite = db.scalar(select(Invitation).where(Invitation.email == email, Invitation.accepted_at.is_(None),
                                                 Invitation.revoked_at.is_(None), Invitation.expires_at > now))
+    if user is not None and user.is_agent:   # AI agents never sign in
+        return generic
     if (user is None or not user.is_active) and invite is None:
         obs.AUTH_EVENTS.labels("link_unknown_email").inc()
         return generic
@@ -118,7 +120,7 @@ def verify(body: VerifyRequest, request: Request, response: Response, db: Sessio
         db.add(user)
         db.flush()
         audit(db, Actor("user", user.id), "user.created", "user", user.id, data={"via": "invitation"})
-    if not user.is_active:
+    if not user.is_active or user.is_agent:
         raise ServiceError(403, "disabled", "this account is disabled")
     for inv in db.scalars(select(Invitation).where(Invitation.email == email, Invitation.accepted_at.is_(None),
                                                    Invitation.revoked_at.is_(None), Invitation.expires_at > now)):
@@ -144,7 +146,10 @@ def logout(response: Response, p: Principal = Depends(current_principal), db: Se
 
 
 def user_json(u: User) -> dict:
-    return {"id": str(u.id), "email": u.email, "display_name": u.display_name}
+    out = {"id": str(u.id), "email": u.email, "display_name": u.display_name}
+    if u.is_agent:
+        out["is_agent"] = True
+    return out
 
 
 PERSPECTIVE_LABELS = {"org_owner": "Organization owner", "org_admin": "Organization admin", "project_admin": "Project admin",

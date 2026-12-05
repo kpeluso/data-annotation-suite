@@ -226,7 +226,7 @@ def step_open_review(episode_id: str, revision_id: str) -> dict:
                 return {"status": "noop", "state": ep.state}
             rev = db.get(AnnotationRevision, uuid.UUID(revision_id))
             asg = svc_review.open_review(db, ep, rev)
-            transition_episode(db, ep, "independent_review", Actor.system(), "machine review finished; awaiting independent human review",
+            transition_episode(db, ep, "independent_review", Actor.system(), "machine review finished; awaiting independent review",
                                {"revision_id": revision_id, "reviewer_assigned": asg is not None})
             emit(db, "review.requested", {"episode_id": episode_id, "revision_id": revision_id,
                                           "reviewer_id": str(asg.reviewer_id) if asg else None}, ep.correlation_id)
@@ -322,6 +322,32 @@ def step_fail_export(job_id: str, error: str) -> dict:
     return {"status": "failed", "error": error}
 
 
+# ----------------------------------------------------------------------------- AI agents
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=2.0, backoff_rate=3.0)
+def step_agent_run(episode_id: str, run_id: str) -> dict:
+    """One attempt of an agent run. Only a temporary provider problem (agents.Transient) escapes, which makes DBOS
+    retry the step; every other outcome - success, a refusal, a spend limit, bad output - is recorded by execute()."""
+    from . import agents
+    with obs.span("agent.run", episode_id=episode_id, run_id=run_id):
+        return agents.execute(episode_id, run_id)
+
+
+@DBOS.step()
+def step_agent_give_up(run_id: str, error: str) -> dict:
+    from . import agents
+    return agents.give_up(run_id, error)
+
+
+@DBOS.workflow()
+def agent_work_workflow(episode_id: str, run_id: str) -> dict:
+    with _wf("agent_work"):
+        try:
+            return step_agent_run(episode_id, run_id)
+        except Exception as e:   # retries used up
+            log.error("agent run %s failed permanently: %s", run_id, e)
+            return step_agent_give_up(run_id, str(e)[:500])
+
+
 # subject -> (workflow, args builder)
 DISPATCH = {
     "episode.ingested": (ingest_workflow, lambda p: (p["episode_id"],)),
@@ -330,4 +356,5 @@ DISPATCH = {
     "review.completed": (review_completed_workflow, lambda p: (p["episode_id"], p["review_submission_id"])),
     "batch.qa.requested": (batch_qa_workflow, lambda p: (p["batch_id"], p.get("requested_by"))),
     "export.requested": (export_workflow, lambda p: (p["export_job_id"],)),
+    "agent.work.requested": (agent_work_workflow, lambda p: (p["episode_id"], p["run_id"])),
 }

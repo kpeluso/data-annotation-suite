@@ -27,6 +27,8 @@ dependencies = [
   "h5py>=3.11",
   "lmdb>=1.4",
   "numpy>=1.26",
+  "cryptography>=42",
+  "anthropic>=1.0",
 ]
 
 [project.optional-dependencies]

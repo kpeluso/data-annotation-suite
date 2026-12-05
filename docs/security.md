@@ -78,6 +78,24 @@ owner, organization admin, project admin, annotator, reviewer, adjudicator or cu
 - Only in environment variables / `.env` on the host (git-ignored). `.env.example` contains placeholders only.
 - Never returned by any API (`/integrations` reports "configured / not configured" only) and never logged.
 - Integration settings stored in the database reject keys that look like secrets.
+- **API keys entered for AI agents** are the one secret kept in the database. They are encrypted (Fernet, key derived
+  from `AGENT_KEY_SECRET`, else `SESSION_SECRET`) before they are stored, are never returned by any endpoint (only a
+  "...last 4" hint), never written to the audit or agent log, and are scrubbed from provider error messages. A key is
+  only ever sent to the provider it was entered for; changing an agent's provider deletes it. Archiving an agent deletes it.
+  A database dump alone does not reveal the keys; a dump plus `.env` does.
+
+### AI agents
+
+- An agent is a user row that cannot sign in (reserved `.invalid` address, sign-in refuses agent users) holding one
+  project role. It acts only through the same service functions as people, so validation, blind review, the
+  "different people" rule, immutability of submitted work and the audit trail apply unchanged.
+- Only project admins (and organization owners/admins) can create, change, test or see agents and their logs.
+- Running an agent on a non-mock provider sends sampled video frames, the task instruction and annotations to that
+  provider. A project can forbid this (*Project settings -> External AI*); it is checked when assigning and again when running.
+- "OpenAI-compatible" agents make the server call a URL an admin typed. It must be https and must not resolve to a
+  private, loopback, link-local or tailnet (100.64/10) address unless `AGENT_ALLOW_PRIVATE_BASE_URLS=true`.
+  The check is done when the agent is saved (not on every call: a DNS record changed afterwards is not caught).
+- Model output is untrusted input: it is parsed as JSON, normalised and validated; it is never executed or rendered as HTML.
 
 ## Untrusted input
 

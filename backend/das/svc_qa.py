@@ -21,10 +21,10 @@ from .audit import Actor, audit, emit
 from .errors import conflict, invalid
 from .models import (Adjudication, AnnotationAssignment, AnnotationRevision, AnnotationSchema, Batch, BatchQualityResult,
                      Episode, EpisodeQualityResult, MediaStream, ReviewerProvenance, ReviewFinding, ReviewSubmission,
-                     WorkflowTransition)
+                     WorkflowTransition, User)
 from .reviewers.deterministic import CRITICAL_CODES
 from .statemachine import transition_batch, transition_episode
-from .svc_review import compare_payloads, policy_for
+from .svc_review import ASSIGNED_REVIEWER_TYPES, compare_payloads, policy_for
 
 RESOLVED_STATES = {"episode_approved", "batch_qa", "accepted", "exported"}
 OPS = {">=": lambda a, b: a >= b, "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, "<": lambda a, b: a < b, "==": lambda a, b: a == b}
@@ -97,7 +97,8 @@ def compute(db: Session, batch: Batch, policy: dict, as_of: datetime | None = No
     per_model = defaultdict(lambda: {"reviews": 0, "tp": 0, "fp": 0, "fn": 0, "tn": 0})
     t_annot, t_review, t_cycle = [], [], []
     n = dict(total=0, approved=0, passed=0, indeterminate=0, ingest_failed=0, first_pass=0, adjudicated=0, reworked=0,
-             human_reviewed=0, blind=0, blind_agree=0)
+             human_reviewed=0, reviewed=0, blind=0, blind_agree=0)
+    agent_users = set(db.scalars(select(User.id).where(User.is_agent.is_(True))))
     found = {s: 0 for s in SEVS}
     residual = {s: 0 for s in SEVS}
     completeness_vals = []
@@ -111,7 +112,7 @@ def compute(db: Session, batch: Batch, policy: dict, as_of: datetime | None = No
             continue
         n["total"] += 1
         ep_subs = [s for s in subs if s.episode_id == ep.id]
-        human_final = [s for s in ep_subs if s.reviewer_type == "human" and s.phase == "final"]
+        human_final = [s for s in ep_subs if s.reviewer_type in ASSIGNED_REVIEWER_TYPES and s.phase == "final"]  # assigned reviewer: person or agent
         ep_adjs = adjs[ep.id]
         annot = annotators.get(ep.id)
         pa = per_annot[str(annot)] if annot else None
@@ -146,7 +147,7 @@ def compute(db: Session, batch: Batch, policy: dict, as_of: datetime | None = No
             elif s.verdict == "approve":
                 truth[s.revision_id] = False
         # blind agreement (first-round independent passes only)
-        for b in [s for s in ep_subs if s.reviewer_type == "human" and s.phase == "blind"]:
+        for b in [s for s in ep_subs if s.reviewer_type in ASSIGNED_REVIEWER_TYPES and s.phase == "blind"]:
             rv = revs.get(b.revision_id)
             if rv is None:
                 continue
@@ -159,7 +160,7 @@ def compute(db: Session, batch: Batch, policy: dict, as_of: datetime | None = No
             per_rev[reviewer]["blind_agreements"] += agree
         # machine reviewers vs adjudicated/reviewed ground truth
         for s in ep_subs:
-            if s.reviewer_type == "human" or s.revision_id not in truth:
+            if s.reviewer_type in ASSIGNED_REVIEWER_TYPES or s.revision_id not in truth:
                 continue
             p = provs[s.provenance_id]
             key = f"{s.reviewer_type}:{p.provider}:{p.model}"
@@ -186,8 +187,11 @@ def compute(db: Session, batch: Batch, policy: dict, as_of: datetime | None = No
         n["adjudicated"] += bool(ep_adjs)
         if pa:
             pa["reworked"] += reworked
-        if human_final or ep_adjs:
+        # human coverage counts only people; an agent's review or adjudication never satisfies it
+        if any(s.reviewer_type == "human" for s in human_final) or any(a.adjudicator_id not in agent_users for a in ep_adjs):
             n["human_reviewed"] += 1
+        if human_final or ep_adjs:
+            n["reviewed"] += 1
 
         # ---- cycle times
         tl = trans[ep.id]
@@ -251,6 +255,7 @@ def compute(db: Session, batch: Batch, policy: dict, as_of: datetime | None = No
         "reviewer_disagreement_rate": None if not n["blind"] else round(1 - n["blind_agree"] / n["blind"], 6),
         "adjudication_rate": _rate(n["adjudicated"], tot), "rework_rate": _rate(n["reworked"], tot),
         "human_review_coverage": _rate(n["human_reviewed"], tot),
+        "review_coverage": _rate(n["reviewed"], tot),   # reviewed or adjudicated by anyone assigned: person or AI agent
         "median_annotation_seconds": _median(t_annot), "median_review_seconds": _median(t_review), "median_cycle_seconds": _median(t_cycle),
         "per_annotator": dict(per_annot), "per_reviewer": dict(per_rev), "per_model": dict(per_model),
         "strata": {"defects_by_category": dict(by_cat), "defects_by_annotation_class": dict(by_class), "defects_by_camera": dict(by_cam),

@@ -48,3 +48,38 @@ Each integration is optional. If it is not configured, only that feature is unav
 
 Failures (timeout, quota, malformed output) are recorded as `review.machine_failed` audit events and never block
 the human workflow unless the policy says `require_machine_review` and *no* machine reviewer succeeded.
+
+## AI agents: automatic annotation, review and adjudication (costs money per call unless the mock is used)
+
+Set up in the app: *Project admin -> AI agents -> New agent* (role, model, key, spend limit, behaviour). Then pick the
+agent in *Batch -> Episodes -> Assign / Bulk assign* like a person. Assigning starts the work.
+
+| Provider | Key | Cost accounting |
+|---|---|---|
+| OpenRouter | `OPENROUTER_API_KEY` on the server, or a key entered per agent | exact: OpenRouter reports the cost of each call |
+| Anthropic (Claude API) | `ANTHROPIC_API_KEY` on the server, or per agent | tokens x catalog price |
+| OpenAI-compatible endpoint | per agent (required), plus base URL | tokens x the prices entered for the agent (else a high assumed price) |
+| Built-in mock | none | free; nothing leaves the server |
+
+Suggested defaults (OpenRouter list prices on 2026-12-05, US$ per million tokens in/out; chosen by price tier and model
+family, not benchmarked on your data):
+
+| Role | Model | Price | Why |
+|---|---|---|---|
+| Annotator | `google/gemini-3.8-flash` | 0.825 / 4.125 | runs on every episode: cheap, good with images |
+| Reviewer | `anthropic/claude-sonnet-5.5` | 2 / 10 | a different model family than the annotator, so the review is a real second opinion |
+| Adjudicator | `anthropic/claude-opus-5.5` | 4 / 20 | strongest reasoning; only runs on disputed episodes |
+
+Other defaults: $5 spend limit per agent, $10 server-wide cap for agents on the server's keys, 24 frames per call for the
+annotator and 16 for the others at 512 px, first camera only, 2 repair rounds (annotator) / 1, hand over to a person below
+confidence 0.3 (annotator) / 0.6 (adjudicator), at most 4 successful runs per episode. Rough cost: $0.03-0.12 per episode per role.
+
+How a run works: the worker samples frames, asks the model for JSON matching a schema derived from the task schema,
+normalises and validates it with the same validator as human work, sends validation errors back for the configured
+number of repair rounds, then submits through the normal workflow. A reviewer agent makes two calls: an independent
+pass without the annotation, then the judgement. Agents see still frames only (no audio, no telemetry values) and
+cannot draw masks, keypoints or polygons.
+
+Quality gate: an agent's review counts for `review_coverage` but not for `human_review_coverage`. The default policy
+requires full human review coverage, so a fully automated batch is recommended for rework until you either lower that
+threshold in the QA policy (or switch it to `review_coverage`) or override the gate with a reason.

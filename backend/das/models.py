@@ -86,6 +86,8 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(200), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_god: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # set only by `das.cli set-god`
+    # an AI agent (see Agent): holds project roles and is assigned work like a person, but can never sign in
+    is_agent: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = ts()
     last_login_at: Mapped[datetime | None] = ts(nullable=True)
 
@@ -256,6 +258,9 @@ class Episode(Base):
     ingest_errors: Mapped[list] = jsonb(list)
     rework_count: Mapped[int] = mapped_column(Integer, default=0)
     approved_revision_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    # who decides if the episode reaches adjudication. Optional: any project adjudicator may still resolve it.
+    # When this is an agent, the agent runs as soon as the episode is routed to adjudication.
+    adjudicator_id: Mapped[uuid.UUID | None] = fk("users.id", nullable=True)
     created_by: Mapped[uuid.UUID | None] = fk("users.id", nullable=True)
     created_at: Mapped[datetime] = ts()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -411,7 +416,7 @@ class ReviewerProvenance(Base):
 
     __tablename__ = "reviewer_provenance"
     id: Mapped[uuid.UUID] = pk()
-    reviewer_type: Mapped[str] = mapped_column(String(20))  # human | deterministic | vlm | argus
+    reviewer_type: Mapped[str] = mapped_column(String(20))  # human | agent | deterministic | vlm | argus | sam
     user_id: Mapped[uuid.UUID | None] = fk("users.id", nullable=True)
     provider: Mapped[str | None] = mapped_column(String(80), nullable=True)
     model: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -598,6 +603,86 @@ class IntegrationConfig(Base):
     config: Mapped[dict] = jsonb()
     updated_by: Mapped[uuid.UUID | None] = fk("users.id", nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+# ----------------------------------------------------------------------------- AI agents
+AGENT_ROLES = ("annotator", "reviewer", "adjudicator")
+AGENT_RUN_FINAL = ("succeeded", "failed", "needs_human", "skipped")
+
+
+class Agent(Base):
+    """An AI annotator / reviewer / adjudicator. It acts through its own User row (users.is_agent), so assignment,
+    independence rules, immutability and the audit trail apply to it exactly as they do to a person."""
+
+    __tablename__ = "agents"
+    id: Mapped[uuid.UUID] = pk()
+    project_id: Mapped[uuid.UUID] = fk("projects.id")
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", deferrable=True, initially="DEFERRED"), unique=True)
+    role: Mapped[str] = mapped_column(String(20))  # AGENT_ROLES; fixed for the life of the agent
+    name: Mapped[str] = mapped_column(String(200))
+    provider: Mapped[str] = mapped_column(String(40))  # mock | openrouter | anthropic | openai_compatible
+    model: Mapped[str] = mapped_column(String(200))
+    base_url: Mapped[str | None] = mapped_column(String(400), nullable=True)  # openai_compatible only
+    # "bring your own key": encrypted at rest (das.agents.vault), never returned by the API. NULL = the server's key.
+    api_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    api_key_hint: Mapped[str | None] = mapped_column(String(12), nullable=True)  # last characters, for recognition only
+    spend_limit_usd: Mapped[float] = mapped_column(Float, default=5.0)
+    spent_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    settings: Mapped[dict] = jsonb()
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[uuid.UUID | None] = fk("users.id", nullable=True)
+    created_at: Mapped[datetime] = ts()
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    archived_at: Mapped[datetime | None] = ts(nullable=True)
+
+
+class AgentRun(Base):
+    """One attempt by an agent to do one piece of work on one episode."""
+
+    __tablename__ = "agent_runs"
+    __table_args__ = (UniqueConstraint("agent_id", "trigger_id"), Index("ix_agent_runs_project_created", "project_id", "created_at"))
+    id: Mapped[uuid.UUID] = pk()
+    agent_id: Mapped[uuid.UUID] = fk("agents.id")
+    project_id: Mapped[uuid.UUID] = fk("projects.id")
+    batch_id: Mapped[uuid.UUID | None] = fk("batches.id", nullable=True)
+    episode_id: Mapped[uuid.UUID | None] = fk("episodes.id", nullable=True)
+    role: Mapped[str] = mapped_column(String(20))  # annotator | reviewer | adjudicator | test
+    trigger_id: Mapped[str] = mapped_column(String(80))  # the request that started it (idempotency for redelivery)
+    # queued | running | retrying | succeeded | failed | needs_human | skipped
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)  # the reason, in plain words
+    summary: Mapped[str] = mapped_column(Text, default="")  # what it did, once finished
+    provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    model_calls: Mapped[int] = mapped_column(Integer, default=0)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    reserved_usd: Mapped[float] = mapped_column(Float, default=0.0)  # held against the spend limit while a call is in flight
+    result: Mapped[dict] = jsonb()
+    created_at: Mapped[datetime] = ts()
+    started_at: Mapped[datetime | None] = ts(nullable=True)
+    finished_at: Mapped[datetime | None] = ts(nullable=True)
+
+
+class AgentEvent(Base):
+    """Append-only log of what an agent did and why (the in-app activity log)."""
+
+    __tablename__ = "agent_events"
+    __table_args__ = (Index("ix_agent_events_project_seq", "project_id", "seq"),)
+    id: Mapped[uuid.UUID] = pk()
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(), unique=True)
+    at: Mapped[datetime] = ts()
+    project_id: Mapped[uuid.UUID] = fk("projects.id", index=False)
+    agent_id: Mapped[uuid.UUID] = fk("agents.id")
+    run_id: Mapped[uuid.UUID | None] = fk("agent_runs.id", nullable=True)
+    episode_id: Mapped[uuid.UUID | None] = fk("episodes.id", nullable=True)
+    level: Mapped[str] = mapped_column(String(10), default="info")  # info | warning | error
+    kind: Mapped[str] = mapped_column(String(60), index=True)  # e.g. run.started, model.response, validation.failed
+    message: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[dict] = jsonb()
 
 
 # ----------------------------------------------------------------------------- audit & outbox

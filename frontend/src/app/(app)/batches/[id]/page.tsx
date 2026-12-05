@@ -78,7 +78,7 @@ export default function BatchPage() {
 
 // ------------------------------------------------------------------ episodes
 function EpisodesTab({ batch, onChanged }: { batch: Batch; onChanged: () => void }) {
-  const eps = useApi<EpisodeRow[]>(`/api/batches/${batch.id}/episodes`, { pollMs: 3000, pollWhile: (d) => d.some((e) => BUSY_STATES.has(e.state)) });
+  const eps = useApi<EpisodeRow[]>(`/api/batches/${batch.id}/episodes`, { pollMs: 3000, pollWhile: (d) => d.some((e) => BUSY_STATES.has(e.state) || AGENT_ACTIVE.has(e.agent_run?.status || '')) });
   const members = useApi<Member[]>(`/api/projects/${batch.project_id}/members`);
   const [upload, setUpload] = useState<EpisodeRow | 'new' | null>(null);
   const [assign, setAssign] = useState<EpisodeRow | null>(null);
@@ -106,6 +106,7 @@ function EpisodesTab({ batch, onChanged }: { batch: Batch; onChanged: () => void
   // gods can be given any work (the server agrees), so they are offered alongside the role holders
   const annotators = (members.data || []).filter((m) => (m.roles.includes('annotator') || m.is_god) && m.is_active);
   const reviewers = (members.data || []).filter((m) => (m.roles.includes('reviewer') || m.is_god) && m.is_active);
+  const adjudicators = (members.data || []).filter((m) => (m.roles.includes('adjudicator') || m.is_god) && m.is_active);
 
   return (
     <section className="panel">
@@ -135,10 +136,10 @@ function EpisodesTab({ batch, onChanged }: { batch: Batch; onChanged: () => void
       {eps.data && eps.data.length > 0 && (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Episode</th><th>State</th><th className="right">Length</th><th>Annotator</th><th>Reviewer</th><th>Updated</th><th /></tr></thead>
+            <thead><tr><th>Episode</th><th>State</th><th className="right">Length</th><th>Annotator</th><th>Reviewer</th><th>Adjudicator</th><th>Updated</th><th /></tr></thead>
             <tbody>
               {rows.map((e) => {
-                const canAssign = ['ready', 'assigned', 'annotating', 'rework', 'submitted', 'independent_review'].includes(e.state);
+                const canAssign = ['ready', 'assigned', 'annotating', 'rework', 'submitted', 'independent_review', 'adjudication'].includes(e.state);
                 return (
                   <tr key={e.id}>
                     <td>
@@ -159,10 +160,14 @@ function EpisodesTab({ batch, onChanged }: { batch: Batch; onChanged: () => void
                         </ul>
                       )}
                     </td>
-                    <td><StateChip state={e.state} />{BUSY_STATES.has(e.state) && <span className="spinner small" aria-label="in progress" />}</td>
+                    <td>
+                      <StateChip state={e.state} />{BUSY_STATES.has(e.state) && <span className="spinner small" aria-label="in progress" />}
+                      {e.agent_run && <AgentRunNote run={e.agent_run} projectId={batch.project_id} />}
+                    </td>
                     <td className="right mono">{fmtDur(e.duration_s)}</td>
-                    <td>{e.annotator ? e.annotator.display_name || e.annotator.email : <span className="muted">unassigned</span>}</td>
-                    <td>{e.reviewer ? e.reviewer.display_name || e.reviewer.email : <span className="muted">unassigned</span>}</td>
+                    <td><Who u={e.annotator} /></td>
+                    <td><Who u={e.reviewer} /></td>
+                    <td><Who u={e.adjudicator} none="anyone with the role" /></td>
                     <td className="muted nowrap">{fmtDate(e.updated_at)}</td>
                     <td className="right nowrap">
                       {e.state === 'ingest_failed' && (
@@ -183,22 +188,50 @@ function EpisodesTab({ batch, onChanged }: { batch: Batch; onChanged: () => void
       )}
       {members.error && <p className="muted small">Members could not be loaded ({members.error.message}); assignment is unavailable.</p>}
       {upload && <EpisodeUpload batchId={batch.id} existing={upload === 'new' ? null : upload} onClose={() => { setUpload(null); refresh(); }} onDone={refresh} />}
-      {assign && <AssignDialog ep={assign} annotators={annotators} reviewers={reviewers} onClose={() => setAssign(null)} onDone={() => { setAssign(null); refresh(); }} />}
-      {bulk && <BulkAssignDialog batch={batch} annotators={annotators} reviewers={reviewers} onClose={() => setBulk(false)} onDone={refresh} />}
+      {assign && <AssignDialog ep={assign} annotators={annotators} reviewers={reviewers} adjudicators={adjudicators} onClose={() => setAssign(null)} onDone={() => { setAssign(null); refresh(); }} />}
+      {bulk && <BulkAssignDialog batch={batch} annotators={annotators} reviewers={reviewers} adjudicators={adjudicators} onClose={() => setBulk(false)} onDone={refresh} />}
     </section>
   );
 }
 
-function AssignDialog({ ep, annotators, reviewers, onClose, onDone }: { ep: EpisodeRow; annotators: Member[]; reviewers: Member[]; onClose: () => void; onDone: () => void }) {
+const AGENT_ACTIVE = new Set(['queued', 'running', 'retrying']);
+const memberLabel = (m: Member) => (m.agent ? `🤖 ${m.display_name} — AI agent, ${m.agent.model}${m.agent.enabled ? '' : ' (switched off)'}` : `${m.display_name || m.email} (${m.email})`);
+
+function Who({ u, none = 'unassigned' }: { u?: { display_name: string; email: string; is_agent?: boolean } | null; none?: string }) {
+  if (!u) return <span className="muted">{none}</span>;
+  return <>{u.display_name || u.email}{u.is_agent && <span className="chip tiny tone-teal">AI agent</span>}</>;
+}
+
+/** What the AI agent last did on the episode; failures show their reason and link to the activity log. */
+function AgentRunNote({ run, projectId }: { run: NonNullable<EpisodeRow['agent_run']>; projectId: string }) {
+  const href = `/projects/${projectId}/admin?run=${run.id}#agents`;
+  if (AGENT_ACTIVE.has(run.status)) return <div className="under"><span className="chip tone-teal">AI {run.role} {run.status === 'retrying' ? 'retrying' : 'working'}</span><span className="spinner small" aria-label="in progress" /></div>;
+  if (run.status === 'failed' || run.status === 'needs_human') {
+    return (
+      <div className="agent-problem" role="alert">
+        <strong>{run.status === 'failed' ? `AI ${run.role} failed` : `AI ${run.role} needs a person`}</strong> <span className="mono small">{run.error_code}</span>
+        <div>{run.error}</div>
+        <Link href={href}>Open the agent log</Link>
+      </div>
+    );
+  }
+  return null;
+}
+
+function AssignDialog({ ep, annotators, reviewers, adjudicators, onClose, onDone }: { ep: EpisodeRow; annotators: Member[]; reviewers: Member[]; adjudicators: Member[]; onClose: () => void; onDone: () => void }) {
   const [a, setA] = useState(ep.annotator?.id || '');
   const [r, setR] = useState(ep.reviewer?.id || '');
+  const [j, setJ] = useState(ep.adjudicator?.id || '');
   const changedA = a && a !== (ep.annotator?.id || '');
   const changedR = r && r !== (ep.reviewer?.id || '');
+  const changedJ = j && j !== (ep.adjudicator?.id || '');
   const save = useAction(async () => {
-    await post(`/api/episodes/${ep.id}/assign`, { annotator_id: changedA ? a : null, reviewer_id: changedR ? r : null });
+    await post(`/api/episodes/${ep.id}/assign`, { annotator_id: changedA ? a : null, reviewer_id: changedR ? r : null, adjudicator_id: changedJ ? j : null });
     onDone();
   });
-  const same = a && r && a === r;
+  const same = (a && r && a === r) || (j && (j === a || j === r));
+  const all = [...annotators, ...reviewers, ...adjudicators];
+  const anyAgent = [a, r, j].some((id) => id && all.find((m) => m.id === id)?.agent);
   return (
     <Modal
       title={`Assign “${ep.name}”`}
@@ -206,37 +239,47 @@ function AssignDialog({ ep, annotators, reviewers, onClose, onDone }: { ep: Epis
       footer={
         <>
           <button className="btn" onClick={onClose} disabled={save.busy}>Cancel</button>
-          <button className="btn primary" onClick={() => save.run()} disabled={save.busy || (!changedA && !changedR) || !!same}>{save.busy ? 'Assigning…' : 'Assign'}</button>
+          <button className="btn primary" onClick={() => save.run()} disabled={save.busy || (!changedA && !changedR && !changedJ) || !!same}>{save.busy ? 'Assigning…' : 'Assign'}</button>
         </>
       }
     >
-      <p className="muted small">Episode is <StateChip state={ep.state} />. The reviewer must be a different person than the annotator.</p>
+      <p className="muted small">Episode is <StateChip state={ep.state} />. Annotator, reviewer and adjudicator must be three different people or agents. AI agents (set up under Project admin → AI agents) start working as soon as it is their turn.</p>
       <Field label="Annotator">
         <select value={a} onChange={(e) => setA(e.target.value)}>
           <option value="">— unassigned —</option>
-          {annotators.map((m) => <option key={m.id} value={m.id}>{m.display_name || m.email} ({m.email})</option>)}
+          {annotators.map((m) => <option key={m.id} value={m.id}>{memberLabel(m)}</option>)}
         </select>
       </Field>
       <Field label="Reviewer">
         <select value={r} onChange={(e) => setR(e.target.value)}>
           <option value="">— unassigned —</option>
-          {reviewers.map((m) => <option key={m.id} value={m.id}>{m.display_name || m.email} ({m.email})</option>)}
+          {reviewers.map((m) => <option key={m.id} value={m.id}>{memberLabel(m)}</option>)}
         </select>
       </Field>
-      {same && <p className="note note-error">Annotator and reviewer must be different people.</p>}
+      <Field label="Adjudicator" hint="Optional. Decides if annotator and reviewer disagree. Left empty, any person with the adjudicator role can resolve it.">
+        <select value={j} onChange={(e) => setJ(e.target.value)}>
+          <option value="">— anyone with the adjudicator role —</option>
+          {adjudicators.map((m) => <option key={m.id} value={m.id}>{memberLabel(m)}</option>)}
+        </select>
+      </Field>
+      {same && <p className="note note-error">Annotator, reviewer and adjudicator must be different from each other.</p>}
+      {anyAgent && <p className="note note-info">Assigning starts the AI pipeline for this episode: the agent works when its step comes up, within its spend limit. Progress and failures appear in this list and in the agent log.</p>}
       {!annotators.length && <p className="note note-info">No project member has the annotator role yet. Add roles under Project admin → Members.</p>}
       <ErrorNote error={save.error} />
     </Modal>
   );
 }
 
-function BulkAssignDialog({ batch, annotators, reviewers, onClose, onDone }: { batch: Batch; annotators: Member[]; reviewers: Member[]; onClose: () => void; onDone: () => void }) {
+function BulkAssignDialog({ batch, annotators, reviewers, adjudicators, onClose, onDone }: { batch: Batch; annotators: Member[]; reviewers: Member[]; adjudicators: Member[]; onClose: () => void; onDone: () => void }) {
   const [a, setA] = useState<Set<string>>(new Set());
   const [r, setR] = useState<Set<string>>(new Set());
+  const [j, setJ] = useState<Set<string>>(new Set());
+  const who = (m: Member) => <>{m.display_name || m.email}{m.agent && <span className="chip tiny tone-teal" title={m.agent.model}>AI agent</span>}</>;
+  const anyAgent = [...annotators, ...reviewers, ...adjudicators].some((m) => m.agent && (a.has(m.id) || r.has(m.id) || j.has(m.id)));
   const [only, setOnly] = useState(true);
   const [result, setResult] = useState<{ assigned: number; considered: number; skipped: { episode_id: string; reason: string }[] } | null>(null);
   const run = useAction(async () => {
-    const res = await post<{ assigned: number; considered: number; skipped: { episode_id: string; reason: string }[] }>(`/api/batches/${batch.id}/assign`, { annotator_ids: [...a], reviewer_ids: [...r], only_unassigned: only });
+    const res = await post<{ assigned: number; considered: number; skipped: { episode_id: string; reason: string }[] }>(`/api/batches/${batch.id}/assign`, { annotator_ids: [...a], reviewer_ids: [...r], adjudicator_ids: [...j], only_unassigned: only });
     setResult(res);
     onDone();
   });
@@ -249,32 +292,41 @@ function BulkAssignDialog({ batch, annotators, reviewers, onClose, onDone }: { b
   return (
     <Modal
       title="Bulk assign (round-robin)"
+      wide
       onClose={onClose}
       footer={result ? <button className="btn primary" onClick={onClose}>Done</button> : (
         <>
           <button className="btn" onClick={onClose} disabled={run.busy}>Cancel</button>
-          <button className="btn primary" onClick={() => run.run()} disabled={run.busy || (a.size === 0 && r.size === 0)}>{run.busy ? 'Assigning…' : 'Assign round-robin'}</button>
+          <button className="btn primary" onClick={() => run.run()} disabled={run.busy || (a.size === 0 && r.size === 0 && j.size === 0)}>{run.busy ? 'Assigning…' : 'Assign round-robin'}</button>
         </>
       )}
     >
-      <p className="muted small">Distributes episodes in state “ready” or “assigned” evenly over the ticked people. A reviewer is never paired with an episode they annotate.</p>
-      <div className="grid2">
+      <p className="muted small">Distributes episodes in state “ready” or “assigned” evenly over the ticked people and AI agents. Nobody is given two parts of the same episode.</p>
+      <div className="grid3">
         <fieldset className="finding-form">
           <legend>Annotators</legend>
           <ul className="check-list">
-            {annotators.map((m) => <li key={m.id}><label className="check"><input type="checkbox" checked={a.has(m.id)} onChange={() => tog(a, setA, m.id)} disabled={!!result} /> {m.display_name || m.email}</label></li>)}
+            {annotators.map((m) => <li key={m.id}><label className="check"><input type="checkbox" checked={a.has(m.id)} onChange={() => tog(a, setA, m.id)} disabled={!!result} /> {who(m)}</label></li>)}
             {!annotators.length && <li className="muted">Nobody has the annotator role.</li>}
           </ul>
         </fieldset>
         <fieldset className="finding-form">
           <legend>Reviewers</legend>
           <ul className="check-list">
-            {reviewers.map((m) => <li key={m.id}><label className="check"><input type="checkbox" checked={r.has(m.id)} onChange={() => tog(r, setR, m.id)} disabled={!!result} /> {m.display_name || m.email}</label></li>)}
+            {reviewers.map((m) => <li key={m.id}><label className="check"><input type="checkbox" checked={r.has(m.id)} onChange={() => tog(r, setR, m.id)} disabled={!!result} /> {who(m)}</label></li>)}
             {!reviewers.length && <li className="muted">Nobody has the reviewer role.</li>}
+          </ul>
+        </fieldset>
+        <fieldset className="finding-form">
+          <legend>Adjudicators (optional)</legend>
+          <ul className="check-list">
+            {adjudicators.map((m) => <li key={m.id}><label className="check"><input type="checkbox" checked={j.has(m.id)} onChange={() => tog(j, setJ, m.id)} disabled={!!result} /> {who(m)}</label></li>)}
+            {!adjudicators.length && <li className="muted">Nobody has the adjudicator role.</li>}
           </ul>
         </fieldset>
       </div>
       <label className="check"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} disabled={!!result} /> Only fill empty slots (keep existing assignments)</label>
+      {anyAgent && !result && <p className="note note-info">Episodes given to an AI agent start right away and run in the background, each agent within its spend limit.</p>}
       <ErrorNote error={run.error} />
       {result && (
         <div className="note note-ok" role="status">

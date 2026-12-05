@@ -9,9 +9,10 @@ import { useSession } from '@/components/AppShell';
 import { BoolChip, Chip, Confirm, Empty, ErrorNote, ErrorState, Field, Loading, PageHeader, StateChip, Tabs } from '@/components/ui';
 import { fmtDate, humanize } from '@/lib/format';
 import { EDITOR_TYPES } from '@/lib/anno';
+import AgentsTab from '@/components/AgentsTab';
 
 const ROLES: ProjectRole[] = ['admin', 'annotator', 'reviewer', 'adjudicator', 'customer'];
-const TABS = ['members', 'schemas', 'policies', 'settings', 'integrations'];
+const TABS = ['members', 'agents', 'schemas', 'policies', 'settings', 'integrations'];
 
 export default function ProjectAdminPage() {
   const { id } = useParams<{ id: string }>();
@@ -40,9 +41,10 @@ export default function ProjectAdminPage() {
       <Tabs
         value={tab}
         onChange={(k) => { setTab(k); window.history.replaceState(null, '', `#${k}`); }}
-        tabs={[{ key: 'members', label: 'Members & roles' }, { key: 'schemas', label: 'Task schemas' }, { key: 'policies', label: 'QA policies' }, { key: 'settings', label: 'Project settings' }, { key: 'integrations', label: 'Integrations' }]}
+        tabs={[{ key: 'members', label: 'Members & roles' }, { key: 'agents', label: 'AI agents' }, { key: 'schemas', label: 'Task schemas' }, { key: 'policies', label: 'QA policies' }, { key: 'settings', label: 'Project settings' }, { key: 'integrations', label: 'Integrations' }]}
       />
       {tab === 'members' && <MembersTab project={p} />}
+      {tab === 'agents' && <AgentsTab project={p} />}
       {tab === 'schemas' && <SchemasTab project={p} />}
       {tab === 'policies' && <PoliciesTab project={p} />}
       {tab === 'settings' && <SettingsTab project={p} onSaved={project.reload} />}
@@ -89,7 +91,7 @@ function MembersTab({ project }: { project: Project }) {
     <>
       <section className="panel">
         <h2>Members &amp; project roles</h2>
-        <p className="muted small">Everyone in the organization is listed; tick the roles they hold on this project. Organization owners and admins are project admins implicitly. Changes apply immediately and are audited.</p>
+        <p className="muted small">Everyone in the organization is listed; tick the roles they hold on this project. Organization owners and admins are project admins implicitly. Changes apply immediately and are audited. AI agents are managed on the “AI agents” tab.</p>
         {members.loading && !members.data && <Loading />}
         {members.error && !members.data && <ErrorState error={members.error} onRetry={members.reload} what="members" needRole="admin" />}
         <ErrorNote error={setRoles.error} />
@@ -98,7 +100,7 @@ function MembersTab({ project }: { project: Project }) {
             <table className="table">
               <thead><tr><th>Person</th><th>Org role</th>{ROLES.map((r) => <th key={r} className="center">{r}</th>)}<th>Status</th></tr></thead>
               <tbody>
-                {members.data.map((m) => {
+                {members.data.filter((m) => !m.is_agent).map((m) => {
                   const implicit = m.org_role === 'owner' || m.org_role === 'admin';
                   return (
                     <tr key={m.id}>
@@ -431,7 +433,7 @@ function PoliciesTab({ project }: { project: Project }) {
   );
 }
 
-const METRICS = ['schema_completeness', 'episode_pass_rate', 'first_pass_rate', 'residual_critical_defect_rate', 'residual_major_defect_rate', 'found_critical_defect_rate', 'found_major_defect_rate', 'indeterminate_rate', 'human_review_coverage', 'adjudication_rate', 'rework_rate', 'reviewer_agreement_rate'];
+const METRICS = ['schema_completeness', 'episode_pass_rate', 'first_pass_rate', 'residual_critical_defect_rate', 'residual_major_defect_rate', 'found_critical_defect_rate', 'found_major_defect_rate', 'indeterminate_rate', 'human_review_coverage', 'review_coverage', 'adjudication_rate', 'rework_rate', 'reviewer_agreement_rate'];
 
 /** JSON editor for a schema / policy definition with live parse errors, a readable summary and server validation errors. */
 function DefEditor({ kind, title, name: name0, instructions: ins0, definition, save, onCancel }: {
@@ -519,8 +521,9 @@ function SettingsTab({ project, onSaved }: { project: Project; onSaved: () => Pr
   const [commercial, setCommercial] = useState<'' | 'yes' | 'no'>(s.commercial_use === true ? 'yes' : s.commercial_use === false ? 'no' : '');
   const [note, setNote] = useState(typeof s.commercial_use_note === 'string' ? s.commercial_use_note : '');
   const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [externalAi, setExternalAi] = useState(s.external_ai !== false);
   const save = useAction(async () => {
-    const settings: Record<string, unknown> = { ...s, data_license: license.trim(), commercial_use_note: note.trim() };
+    const settings: Record<string, unknown> = { ...s, data_license: license.trim(), commercial_use_note: note.trim(), external_ai: externalAi };
     if (commercial === '') delete settings.commercial_use;
     else settings.commercial_use = commercial === 'yes';
     await patch(`/api/projects/${project.id}`, { name: name.trim(), description, settings });
@@ -540,6 +543,13 @@ function SettingsTab({ project, onSaved }: { project: Project; onSaved: () => Pr
         </select>
       </Field>
       <Field label="Commercial-use note" hint="Restrictions, attribution requirements, expiry."><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      <div className="toggle-row">
+        <div>
+          <strong>External AI</strong>
+          <p className="muted small">Allow AI agents to send sampled video frames and annotations of this project to outside model providers (OpenRouter, Anthropic, an OpenAI-compatible endpoint). Switch off when the data terms forbid sharing with model providers; agents on the built-in mock still work. Takes effect when you save.</p>
+        </div>
+        <button type="button" className={`switch-btn${externalAi ? ' on' : ''}`} aria-pressed={externalAi} onClick={() => setExternalAi(!externalAi)}>{externalAi ? 'ON' : 'OFF'}</button>
+      </div>
       <ErrorNote error={save.error} />
       <p>
         <button className="btn primary" onClick={() => save.run()} disabled={save.busy || !name.trim()}>{save.busy ? 'Saving…' : 'Save settings'}</button>

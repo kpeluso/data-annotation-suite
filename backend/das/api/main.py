@@ -16,7 +16,7 @@ from ..db import get_engine
 from ..emailer import email_mode
 from ..errors import ServiceError
 from ..statemachine import TransitionError
-from . import admin, auth, episodes, qa, work
+from . import admin, agents, auth, episodes, qa, work
 
 log = logging.getLogger("das.api")
 
@@ -29,7 +29,7 @@ def create_app() -> FastAPI:
         raise RuntimeError("configuration errors: " + "; ".join(problems))
     app = FastAPI(title="Robotics Data Annotation & QA Platform", version="0.1.0",
                   docs_url=None if s.is_prod else "/api/docs", redoc_url=None, openapi_url=None if s.is_prod else "/api/openapi.json")
-    for r in (auth.router, admin.router, episodes.router, work.router, qa.router):
+    for r in (auth.router, admin.router, episodes.router, work.router, qa.router, agents.router):
         app.include_router(r)
     allowed_origin = urlparse(s.app_base_url)
     allowed = {(allowed_origin.scheme, allowed_origin.netloc)}

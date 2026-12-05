@@ -24,7 +24,7 @@ class Finding(BaseModel):
 
 
 class ReviewResult(BaseModel):
-    reviewer_type: Literal["human", "deterministic", "vlm", "argus", "sam"]
+    reviewer_type: Literal["human", "agent", "deterministic", "vlm", "argus", "sam"]
     provider: str | None = None
     model: str | None = None
     model_version: str | None = None

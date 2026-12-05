@@ -1,6 +1,6 @@
 // Shapes returned by the FastAPI backend (see backend/das/api/*.py — the dict literals are the contract).
 
-export interface User { id: string; email: string; display_name: string; is_god?: boolean }
+export interface User { id: string; email: string; display_name: string; is_god?: boolean; is_agent?: boolean }
 export type ProjectRole = 'admin' | 'annotator' | 'reviewer' | 'adjudicator' | 'customer';
 export interface OrgRef { id: string; name: string; slug: string; role: string }
 export interface ProjectRef { id: string; name: string; org_id: string; roles: ProjectRole[] }
@@ -9,7 +9,7 @@ export interface GodView { view_as: string | null; perspectives: { value: string
 export interface Me { user: User; orgs: OrgRef[]; projects: ProjectRef[]; email_mode: string | null; god?: GodView }
 
 export interface Project { id: string; org_id: string; name: string; description: string; settings: Record<string, unknown>; roles: ProjectRole[]; created_at: string }
-export interface Member extends User { org_role: string; roles: ProjectRole[]; is_active: boolean; is_god?: boolean; last_login_at?: string | null }
+export interface Member extends User { org_role: string; roles: ProjectRole[]; is_active: boolean; is_god?: boolean; last_login_at?: string | null; agent?: { id: string; role: AgentRole; provider: string; model: string; enabled: boolean } }
 export interface Invitation { id: string; email: string; org_role: string; project_id: string | null; project_roles: string[]; expires_at: string; created_at: string; status: 'pending' | 'accepted' | 'revoked' | 'expired' }
 
 // ---- task schema (das.schema/v1)
@@ -52,7 +52,9 @@ export interface IngestError { code: string; message: string; camera?: string }
 export interface EpisodeRow {
   id: string; batch_id: string; project_id: string; name: string; state: string; task_instruction: string; duration_s: number | null;
   meta: Record<string, unknown>; ingest_errors?: IngestError[]; rework_count: number; approved_revision_id: string | null;
-  correlation_id?: string; created_at: string; updated_at: string; annotator?: User | null; reviewer?: User | null;
+  correlation_id?: string; created_at: string; updated_at: string; annotator?: User | null; reviewer?: User | null; adjudicator?: User | null;
+  /** The most recent AI-agent run on the episode (admins only). */
+  agent_run?: { id: string; role: string; status: AgentRunStatus; error_code: string | null; error: string | null; summary: string; at: string } | null;
 }
 export interface Stream {
   id: string; camera: string; position: number; start_offset_s: number; duration_s: number | null; fps: number | null; width: number | null; height: number | null;
@@ -141,4 +143,38 @@ export interface Integrations {
   argus: { configured: boolean; mode: string | null; note: string };
   cvat: { configured: boolean }; snowflake: { configured: boolean; enabled: boolean };
   project_configs: Record<string, { enabled: boolean; config: Record<string, unknown> }>;
+}
+
+// ---- AI agents
+export type AgentRole = 'annotator' | 'reviewer' | 'adjudicator';
+export type AgentRunStatus = 'queued' | 'running' | 'retrying' | 'succeeded' | 'failed' | 'needs_human' | 'skipped';
+export type AgentSettings = Record<string, number | string | string[] | null | undefined>;
+export interface AgentModel { id: string; name: string; input_per_mtok: number; output_per_mtok: number; note: string; recommended_for: AgentRole[]; free: boolean }
+export interface AgentSettingSpec { key: string; label: string; hint: string; type: 'int' | 'float' | 'text' | 'choices'; min?: number; max?: number; choices?: string[]; roles?: AgentRole[]; advanced?: boolean }
+export interface AgentOptions {
+  providers: { key: string; label: string; hint: string; needs_base_url: boolean; own_key_required: boolean; server_key_available: boolean }[];
+  models: Record<string, AgentModel[]>;
+  roles: { role: AgentRole; provider: string; model: string; spend_limit_usd: number; settings: AgentSettings }[];
+  settings: AgentSettingSpec[];
+  server: { spend_cap_usd: number; spent_usd: number };
+  external_ai_allowed: boolean;
+  unknown_price: { input_per_mtok: number; output_per_mtok: number };
+}
+export interface Agent {
+  id: string; user_id: string; project_id: string; name: string; role: AgentRole; provider: string; model: string; base_url: string | null;
+  has_own_key: boolean; key_hint: string | null; uses_server_key: boolean; server_key_available: boolean;
+  spend_limit_usd: number; spent_usd: number; settings: AgentSettings; effective_settings: AgentSettings; enabled: boolean;
+  price: { input_per_mtok: number; output_per_mtok: number; known: boolean }; created_at: string; updated_at: string;
+  stats?: { runs: number; by_status: Record<string, number>; open_assignments: number; last_run: { id: string; status: AgentRunStatus; at: string; error: string | null } | null };
+}
+export interface AgentRun {
+  id: string; agent: { id: string; name: string; role: AgentRole | null }; role: string;
+  episode: { id: string; name: string; state: string; batch_id: string } | null;
+  status: AgentRunStatus; attempts: number; error_code: string | null; error: string | null; summary: string; provider: string | null; model: string | null;
+  model_calls: number; input_tokens: number; output_tokens: number; cost_usd: number; result: Record<string, unknown>;
+  created_at: string; started_at: string | null; finished_at: string | null; events?: AgentEvent[];
+}
+export interface AgentEvent {
+  seq: number; at: string; level: 'info' | 'warning' | 'error'; kind: string; message: string; data: Record<string, unknown>; run_id: string | null;
+  agent: { id: string; name: string; role: AgentRole | null }; episode: { id: string; name: string } | null;
 }

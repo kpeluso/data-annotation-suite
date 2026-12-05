@@ -96,7 +96,7 @@ def org_members(org_id: uuid.UUID, p: Principal = Depends(current_principal), db
     require_org_admin(db, p, org_id)
     return [{**user_json(u), "org_role": m.role, "is_active": u.is_active, "last_login_at": u.last_login_at}
             for u, m in db.execute(select(User, OrgMembership).join(OrgMembership, OrgMembership.user_id == User.id)
-                                   .where(OrgMembership.org_id == org_id).order_by(User.email))]
+                                   .where(OrgMembership.org_id == org_id, User.is_agent.is_(False)).order_by(User.email))]
 
 
 class OrgMemberUpdate(BaseModel):
@@ -187,9 +187,15 @@ def project_members(project_id: uuid.UUID, p: Principal = Depends(current_princi
     for m in db.scalars(select(ProjectMembership).where(ProjectMembership.project_id == pr.id)):
         if str(m.user_id) in out:
             out[str(m.user_id)]["roles"].append(m.role)
+    # AI agents are listed with the people (they are assigned work the same way) and carry their configuration summary
+    from ..models import Agent
+    for a in db.scalars(select(Agent).where(Agent.project_id == pr.id, Agent.archived_at.is_(None))):
+        if str(a.user_id) in out:
+            out[str(a.user_id)]["agent"] = {"id": str(a.id), "role": a.role, "provider": a.provider, "model": a.model, "enabled": a.enabled}
     for v in out.values():
         v["roles"].sort()
-    return sorted(out.values(), key=lambda x: x["email"])
+    # agents of other projects (and archived ones) are not offered here
+    return sorted((v for v in out.values() if not v.get("is_agent") or "agent" in v), key=lambda x: (bool(x.get("is_agent")), x["email"]))
 
 
 class RolesBody(BaseModel):
@@ -204,6 +210,9 @@ def set_project_roles(project_id: uuid.UUID, user_id: uuid.UUID, body: RolesBody
         raise invalid("unknown role")
     if org_role(db, user_id, pr.org_id) is None:
         raise invalid("the user is not a member of this organization; invite them first")
+    target = db.get(User, user_id)
+    if target is not None and target.is_agent:
+        raise invalid("an AI agent's role is fixed when it is created; manage agents on the Agents tab")
     want = set(body.roles)
     have = {m.role: m for m in db.scalars(select(ProjectMembership).where(ProjectMembership.project_id == pr.id, ProjectMembership.user_id == user_id))}
     for r in want - set(have):
