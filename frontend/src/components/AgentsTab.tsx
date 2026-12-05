@@ -231,7 +231,8 @@ function AgentWizard({ project, options, agent, onClose, onSaved }: { project: P
   if (prov.needs_base_url && !baseUrl.trim()) problems.push('Enter the base URL of the endpoint.');
   if (useOwn && !apiKey.trim() && !(agent?.has_own_key && agent.provider === provider)) problems.push('Paste an API key for this provider.');
   if (Number.isNaN(limitN) || limitN < 0) problems.push('The spend limit must be a number of dollars.');
-  if (provider !== 'mock' && !options.external_ai_allowed) problems.push('This project does not allow outside AI providers (Project settings → External AI). Only the built-in mock can run.');
+  // not a blocker: the agent can still be created or edited, it just cannot be assigned or run until the project allows it
+  const warnExternal = provider !== 'mock' && !options.external_ai_allowed;
 
   const save = useAction(async () => {
     const clean: AgentSettings = {};
@@ -359,6 +360,7 @@ function AgentWizard({ project, options, agent, onClose, onSaved }: { project: P
             </tbody>
           </table>
           {provider !== 'mock' && <p className="muted small">When this agent runs, sampled frames of the episode video, the task instruction and the annotation are sent to {prov.label}. Do not assign it episodes whose terms forbid that.</p>}
+          {warnExternal && <p className="note note-warn">Outside AI providers are switched off for this project, so this agent can be saved but not assigned or run until that is allowed (banner on the AI agents tab, or Project settings → External AI).</p>}
           {problems.length > 0 && <ul className="note note-error">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
           <ErrorNote error={save.error} />
           {!agent && problems.length === 0 && <p className="muted small">After creating it, use “Test” in the list to check the key and model with one tiny call, then assign episodes to it on a batch.</p>}

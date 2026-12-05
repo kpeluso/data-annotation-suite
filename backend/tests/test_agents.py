@@ -340,3 +340,26 @@ def test_annotator_agent_keeps_boxes_drawn_by_preannotation(world, trio):
     assert ev and ev[0]["data"]["boxes"] == 3
     prompt = json.loads(next(e for e in owner.get(f"/api/agent-runs/{run['id']}")["events"] if e["kind"] == "model.request")["data"]["prompt"])
     assert "objects" not in [t["key"] for t in prompt["schema"]["tracks"]] and prompt["objects_already_boxed_by_detector"] == ["gripper"]
+
+
+def test_every_part_of_an_agent_except_its_role_can_be_edited_later(world):
+    owner, pid = world["owner"], world["project_id"]
+    for role in ("annotator", "reviewer", "adjudicator"):
+        a = mk(world, role, name=f"Editable {role}")
+        b = owner.patch(f"/api/agents/{a['id']}", {"name": f"Renamed {role}", "provider": "openrouter", "model": "z-ai/glm-5.4", "api_key": "sk-or-v1-edit-test-000000001234",
+                                                   "spend_limit_usd": 12.5, "settings": {**a["effective_settings"], "max_frames": 8, "instructions": "Label conservatively."}})
+        assert (b["name"], b["provider"], b["model"], b["spend_limit_usd"], b["key_hint"]) == (f"Renamed {role}", "openrouter", "z-ai/glm-5.4", 12.5, "…1234")
+        assert b["effective_settings"]["max_frames"] == 8 and b["effective_settings"]["instructions"] == "Label conservatively." and b["role"] == role
+        assert next(m for m in owner.get(f"/api/projects/{pid}/members") if m["id"] == a["user_id"])["display_name"] == f"Renamed {role}"
+        c = owner.patch(f"/api/agents/{a['id']}", {"clear_api_key": True, "enabled": False, "settings": {"max_frames": 8}})      # back to the server key, switched off
+        assert not c["has_own_key"] and c["uses_server_key"] and c["enabled"] is False
+        d = owner.patch(f"/api/agents/{a['id']}", {"provider": "mock", "model": "mock/agree", "enabled": True})
+        assert d["provider"] == "mock" and d["enabled"] and d["price"]["input_per_mtok"] == 0
+        assert owner.c.patch(f"/api/agents/{a['id']}", json={"settings": {"max_frames": 1}}).status_code == 422     # invalid values are refused, nothing changes
+        assert owner.get(f"/api/agents/{a['id']}")["effective_settings"]["max_frames"] == 8
+        assert world["annotator"].c.patch(f"/api/agents/{a['id']}", json={"name": "x"}).status_code == 403
+        # edits also work while outside providers are switched off for the project (the agent just cannot run then)
+    pr = owner.get(f"/api/projects/{pid}")
+    owner.patch(f"/api/projects/{pid}", {"name": pr["name"], "description": pr["description"], "settings": {**pr["settings"], "external_ai": False}})
+    assert owner.patch(f"/api/agents/{a['id']}", {"provider": "openrouter", "model": "z-ai/glm-5.4", "spend_limit_usd": 1})["model"] == "z-ai/glm-5.4"
+    owner.patch(f"/api/projects/{pid}", {"name": pr["name"], "description": pr["description"], "settings": pr["settings"]})
