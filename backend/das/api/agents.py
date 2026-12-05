@@ -19,7 +19,7 @@ from ..db import get_db
 from ..errors import conflict, invalid, not_found
 from ..models import (AGENT_ROLES, AGENT_RUN_FINAL, Agent, AgentEvent, AgentRun, AnnotationAssignment, Episode, OrgMembership,
                       Project, ProjectMembership, ReviewAssignment, User)
-from .deps import Principal, current_principal, get_project
+from .deps import Principal, current_principal, get_episode, get_project
 
 router = APIRouter(prefix="/api", tags=["agents"])
 
@@ -353,6 +353,21 @@ def get_run(run_id: uuid.UUID, p: Principal = Depends(current_principal), db: Se
     agents, eps = _lookups(db, [r])
     events = list(db.scalars(select(AgentEvent).where(AgentEvent.run_id == r.id).order_by(AgentEvent.seq)))
     return {**run_json(r, agents, eps), "events": [event_json(e, agents, eps) for e in events]}
+
+
+@router.get("/episodes/{episode_id}/agent-work")
+def episode_agent_work(episode_id: uuid.UUID, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
+    """What AI agents did on one episode, in order: a summary for the episode page (admins and adjudicators).
+    Prompts and model answers are not included here; those stay in the agent log, which only project admins can open."""
+    ep, caps = get_episode(db, p, episode_id, "admin", "adjudicate")
+    rows = list(db.scalars(select(AgentRun).where(AgentRun.episode_id == ep.id).order_by(AgentRun.created_at)))
+    agents, eps = _lookups(db, rows)
+    notes: dict = {}
+    for e in db.scalars(select(AgentEvent).where(AgentEvent.episode_id == ep.id, AgentEvent.kind.in_(("preannotation.kept", "frames.sampled", "validation.failed", "output.adjusted")))
+                        .order_by(AgentEvent.seq)):
+        notes.setdefault(e.run_id, []).append({"kind": e.kind, "level": e.level, "message": e.message})
+    steps = [{**{k: v for k, v in run_json(r, agents, eps).items() if k != "episode"}, "notes": notes.get(r.id, [])} for r in rows]
+    return {"steps": steps, "total_cost_usd": round(sum(r.cost_usd for r in rows), 6), "can_open_log": "admin" in caps, "project_id": str(ep.project_id)}
 
 
 @router.post("/agent-runs/{run_id}/retry", status_code=202)

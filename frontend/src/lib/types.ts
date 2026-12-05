@@ -178,3 +178,4 @@ export interface AgentEvent {
   seq: number; at: string; level: 'info' | 'warning' | 'error'; kind: string; message: string; data: Record<string, unknown>; run_id: string | null;
   agent: { id: string; name: string; role: AgentRole | null }; episode: { id: string; name: string } | null;
 }
+export interface AgentWork { steps: (Omit<AgentRun, 'episode' | 'events'> & { notes: { kind: string; level: string; message: string }[] })[]; total_cost_usd: number; can_open_log: boolean; project_id: string }

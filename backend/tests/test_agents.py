@@ -114,6 +114,10 @@ def test_agents_annotate_review_and_approve_an_episode_end_to_end(world, trio):
     fin = next(x for x in reviews if x["reviewer_type"] == "agent" and x["phase"] == "final")
     assert fin["provenance"]["model"] == "mock/agree" and fin["provenance"]["reviewer"]["is_agent"] and fin["provenance"]["inputs"]["run_id"] == rev["id"]
 
+    # the episode page's summary of what the agents did: no prompts, visible to admins and adjudicators only
+    work = owner.get(f"/api/episodes/{ep}/agent-work")
+    assert [(x["role"], x["status"]) for x in work["steps"]] == [("annotator", "succeeded"), ("reviewer", "succeeded")] and work["can_open_log"]
+    assert "prompt" not in json.dumps(work) and world["annotator"].c.get(f"/api/episodes/{ep}/agent-work").status_code in (403, 404)
     # the activity log: ordered story of one run, searchable by text, filterable by agent / level / episode
     detail = owner.get(f"/api/agent-runs/{rev['id']}")
     kinds = [e["kind"] for e in detail["events"]]

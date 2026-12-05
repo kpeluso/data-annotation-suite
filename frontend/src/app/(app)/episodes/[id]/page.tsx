@@ -3,7 +3,8 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useApi } from '@/lib/useApi';
-import type { AnnotationView, Review, Revision } from '@/lib/types';
+import type { AgentWork, AnnotationView, Review, Revision } from '@/lib/types';
+import { RunStatus } from '@/components/AgentsTab';
 import AnnotationEditor from '@/components/AnnotationEditor';
 import { ReviewCard, useEpisodeMedia } from '@/components/Workspace';
 import { Chip, Empty, ErrorState, Loading, PageHeader, StateChip, Tabs } from '@/components/ui';
@@ -18,6 +19,7 @@ export default function EpisodePage() {
   const canRevs = caps.has('admin') || caps.has('adjudicate') || caps.has('annotate');
   const revisions = useApi<Revision[]>(ep.data && canRevs ? `/api/episodes/${id}/revisions` : null);
   const reviews = useApi<Review[]>(ep.data && internal ? `/api/episodes/${id}/reviews` : null);
+  const aiWork = useApi<AgentWork>(ep.data && internal ? `/api/episodes/${id}/agent-work` : null);
   const [tab, setTab] = useState('annotation');
   const [revId, setRevId] = useState<string | null>(null);
 
@@ -68,6 +70,7 @@ export default function EpisodePage() {
           ...(e.transitions ? [{ key: 'timeline', label: 'State timeline', badge: e.transitions.length }] : []),
           ...(canRevs ? [{ key: 'revisions', label: 'Revisions', badge: revisions.data?.length }] : []),
           ...(internal ? [{ key: 'reviews', label: 'Reviews', badge: reviews.data?.length }] : []),
+          ...(aiWork.data?.steps.length ? [{ key: 'ai', label: 'AI work', badge: aiWork.data.steps.length }] : []),
         ]}
       />
 
@@ -78,6 +81,9 @@ export default function EpisodePage() {
           {a?.blinded && <div className="note note-info">Blind review in progress: the annotation is hidden from you until you submit your independent pass. <Link href={`/episodes/${id}/review`}>Open the review</Link>.</div>}
           {a && !a.blinded && (
             <>
+              {!!aiWork.data?.steps.length && (
+                <p className="note note-info viewer-caption">AI agents worked on this episode ({[...new Set(aiWork.data.steps.map((x) => x.role))].join(', ')}). <button className="linkish" onClick={() => setTab('ai')}>See what each one did</button>.</p>
+              )}
               <p className="muted small viewer-caption">
                 {chosen ? <>Showing the <strong>{which}</strong> annotation (revision {chosen.revision_no}, {chosen.origin}{chosen.submitted_at ? `, submitted ${fmtDate(chosen.submitted_at)}` : ''}). Read-only.</> : 'No annotation has been saved for this episode yet; the player and telemetry are shown.'}
               </p>
@@ -169,7 +175,7 @@ export default function EpisodePage() {
               <li key={i}>
                 <span className="when mono">{fmtDate(t.at)}</span>
                 <span className="what">{t.from ? <><StateChip state={t.from} /> → </> : null}<StateChip state={t.to} /></span>
-                <span className="who">{t.actor ? t.actor.display_name || t.actor.email : <Chip tone="gray">{t.actor_type}</Chip>}</span>
+                <span className="who">{t.actor ? <>{t.actor.display_name || t.actor.email}{t.actor.is_agent && <span className="chip tiny tone-teal">AI agent</span>}</> : <Chip tone="gray">{t.actor_type}</Chip>}</span>
                 <span className="why">{t.reason}</span>
               </li>
             ))}
@@ -205,6 +211,44 @@ export default function EpisodePage() {
               </table>
             </div>
           )}
+        </section>
+      )}
+
+      {tab === 'ai' && aiWork.data && (
+        <section className="panel">
+          <h2>What the AI agents did</h2>
+          <p className="muted small">In order. The annotation they produced is on the “Video &amp; annotation” tab, their reviews with findings on “Reviews”, and a decided dispute under “Adjudication history”. Total model cost for this episode: <strong>${aiWork.data.total_cost_usd.toFixed(4)}</strong>.</p>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>#</th><th>Step</th><th>Agent</th><th>Outcome</th><th>What it did</th><th className="right">Calls</th><th className="right">Tokens in / out</th><th className="right">Cost</th><th>Finished</th>{aiWork.data.can_open_log && <th />}</tr></thead>
+              <tbody>
+                {aiWork.data.steps.map((r, i) => {
+                  const res = r.result || {};
+                  const extra = typeof res.rationale === 'string' ? res.rationale : typeof res.summary === 'string' ? res.summary : typeof res.notes === 'string' ? res.notes : '';
+                  return (
+                    <tr key={r.id}>
+                      <td className="mono">{i + 1}</td>
+                      <td>{r.role}</td>
+                      <td><strong>{r.agent.name}</strong><div className="mono small">{r.model}</div></td>
+                      <td><RunStatus status={r.status} />{typeof res.confidence === 'number' && <div className="muted small">confidence {res.confidence.toFixed(2)}</div>}</td>
+                      <td className="reason">
+                        {r.error ? <><span className="mono small">{r.error_code}</span> {r.error}</> : r.summary}
+                        {extra && <div className="quote">{extra}</div>}
+                        {r.notes.filter((n) => n.kind !== 'frames.sampled' || n.level !== 'info').map((n, k) => <div key={k} className="muted small">{n.message}</div>)}
+                        {r.notes.filter((n) => n.kind === 'frames.sampled' && n.level === 'info').slice(0, 1).map((n, k) => <div key={`f${k}`} className="muted small">{n.message}</div>)}
+                      </td>
+                      <td className="right mono">{r.model_calls}</td>
+                      <td className="right mono nowrap">{r.input_tokens.toLocaleString()} / {r.output_tokens.toLocaleString()}</td>
+                      <td className="right mono">${r.cost_usd.toFixed(4)}</td>
+                      <td className="muted nowrap">{fmtDate(r.finished_at)}</td>
+                      {aiWork.data!.can_open_log && <td><Link href={`/projects/${aiWork.data!.project_id}/admin?run=${r.id}#agents`}>Full log</Link></td>}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted small">The agents saw sampled still frames, not the full video. “Full log” (project admins) shows every prompt and model answer.</p>
         </section>
       )}
 
