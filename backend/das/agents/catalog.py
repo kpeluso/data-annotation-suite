@@ -41,8 +41,12 @@ def _m(id, name, inp, out, note="", roles=(), free=False):
 CURATED = {
     "openrouter": [
         _m("google/gemini-3.8-flash", "Gemini 3.8 Flash", 0.825, 4.125, "Default annotator: strong on images for the price.", ("annotator",)),
-        _m("anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5", 2.0, 10.0, "Default reviewer: a different model family than the default annotator.", ("reviewer",)),
-        _m("anthropic/claude-opus-5.5", "Claude Opus 5.5", 4.0, 20.0, "Default adjudicator: strongest reasoning; only runs on disputed episodes.", ("adjudicator",)),
+        _m("z-ai/glm-5.4", "GLM 5.4 (open weights)", 1.4, 4.4, "Default reviewer: Z.ai's open-weight flagship with native vision; a different family than the default annotator.", ("reviewer",)),
+        _m("moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro (open weights)", 0.253, 8.8, "Default adjudicator: Moonshot's open-weight multimodal reasoning flagship; a third family. Only runs on disputed episodes.", ("adjudicator",)),
+        _m("stepfun/step-5", "Step 5 (open weights)", 1.0, 2.7, "Another open-weight flagship with vision."),
+        _m("qwen/qwen4-35b-a3b", "Qwen4 35B A3B (open weights)", 0.06, 0.36, "Small open-weight multimodal model; very cheap."),
+        _m("anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5", 2.0, 10.0, "Closed-weight alternative reviewer."),
+        _m("anthropic/claude-opus-5.5", "Claude Opus 5.5", 4.0, 20.0, "Closed-weight alternative adjudicator: strongest reasoning."),
         _m("anthropic/claude-fable-5.2", "Claude Fable 5.2", 8.0, 40.0, "Most capable, most expensive."),
         _m("openai/gpt-5.6-terra", "GPT-5.6 Terra", 2.0, 12.0, "A third model family, useful as an independent reviewer."),
         _m("anthropic/claude-haiku-5.5", "Claude Haiku 5.5", 0.10, 0.50, "Cheapest capable option for high volume."),
@@ -100,8 +104,8 @@ SETTINGS = {
 }
 ROLE_DEFAULTS = {
     "annotator": {"provider": "openrouter", "model": "google/gemini-3.8-flash", "spend_limit_usd": 5.0},
-    "reviewer": {"provider": "openrouter", "model": "anthropic/claude-sonnet-5.5", "spend_limit_usd": 5.0},
-    "adjudicator": {"provider": "openrouter", "model": "anthropic/claude-opus-5.5", "spend_limit_usd": 5.0},
+    "reviewer": {"provider": "openrouter", "model": "z-ai/glm-5.4", "spend_limit_usd": 5.0},
+    "adjudicator": {"provider": "openrouter", "model": "moonshotai/kimi-k3.1-pro", "spend_limit_usd": 5.0},
 }
 
 

@@ -253,14 +253,15 @@ def _service(fn, *a, **kw):
 
 
 def _draft_and_validate(ctx: RunCtx, info: _Episode, step: str, system: str, user: dict, frames, fields, tracks, final: bool,
-                        meta: dict, prefix: str) -> tuple[dict, dict, list[dict]]:
+                        meta: dict, prefix: str, extra: list[dict] | None = None) -> tuple[dict, dict, list[dict]]:
     """Ask the model for an annotation, validate it, and send the errors back up to max_repair_rounds times.
     Returns (payload, model answer, remaining validation errors)."""
     schema = answer_schema(info.schema, fields, tracks)
     out = ctx.ask(step, system, user, frames, schema, {**meta, "task": step})
     rounds = int(ctx.settings["max_repair_rounds"])
     for attempt in range(rounds + 1):
-        payload, notes = to_payload(info.schema, out, info.duration, info.cams, prefix)
+        payload, notes = to_payload({**info.schema, "tracks": tracks}, out, info.duration, info.cams, prefix)
+        payload["items"] += copy.deepcopy(extra or [])   # items kept from pre-annotation count for validation
         for n in notes:
             ctx.log("output.adjusted", n, level="warning", step=step)
         # a partial pass (the reviewer's blind pass) is checked against only the fields and tracks it was asked for
@@ -309,24 +310,38 @@ def run_annotator(ctx: RunCtx) -> tuple[str, dict]:
                       "adjudication_feedback": [{"decision": x.decision, "rationale": x.rationale} for x in db.scalars(
                           select(Adjudication).where(Adjudication.episode_id == ep.id, Adjudication.status == "resolved").order_by(Adjudication.created_at))]}
         seed_payload = seed.payload if seed is not None else None
+        # Box tracks that pre-annotation (e.g. SAM 3.1) already filled are kept as they are: a detector places boxes far
+        # more precisely than a language model reading still frames. On a rework round the same tracks stay kept.
+        base = seed_payload if seed_payload is not None else (prev.payload if prev is not None and ((prev.provenance or {}).get("agent") or {}).get("kept_tracks") else None)
+        box_keys = {t["key"] for t in info.schema.get("tracks", []) if t["type"] == "bbox"}
+        if prev is not None and base is not None:
+            box_keys &= set(prev.provenance["agent"]["kept_tracks"])
+        kept = sorted({i.get("track") for i in (base or {}).get("items", []) if i.get("track") in box_keys})
     fields = info.schema.get("episode_fields", [])
-    tracks = [t for t in info.schema.get("tracks", []) if t["type"] in SUPPORTED_TYPES]
+    tracks = [t for t in info.schema.get("tracks", []) if t["type"] in SUPPORTED_TYPES and t["key"] not in kept]
     skipped = [t["key"] for t in info.schema.get("tracks", []) if t["type"] not in SUPPORTED_TYPES]
+    if kept:
+        n = sum(1 for i in base["items"] if i.get("track") in kept)
+        ctx.log("preannotation.kept", f"Kept {n} pre-annotated box(es) on track(s) {', '.join(kept)} as drawn (e.g. by SAM 3.1); the model fills the other tracks",
+                tracks=kept, boxes=n)
     if skipped:
         ctx.log("schema.partial", "Tracks the agent cannot fill (left empty): " + ", ".join(skipped), level="warning", tracks=skipped)
     frames, refs = ctx.frames(_uniform(info.duration, int(ctx.settings["max_frames"])))
     user = {**info.base(ctx), "schema": _slim_schema(info.schema, fields, tracks)}
     if rework:
         user["rework"] = {**rework, "instruction": "This is a rework round. Fix what the review says is wrong and keep what was right."}
-    if seed_payload and seed_payload.get("items"):
-        user["suggested_items_from_preannotation"] = seed_payload["items"][:200]
+    if seed_payload and [i for i in seed_payload.get("items", []) if i.get("track") not in kept]:
+        user["suggested_items_from_preannotation"] = [i for i in seed_payload["items"] if i.get("track") not in kept][:200]
+    if kept:
+        seen = sorted({str(i.get("label")) for i in base["items"] if i.get("track") in kept and i.get("label")})
+        user["objects_already_boxed_by_detector"] = seen
+    # keep pre-annotated boxes, and suggested items on tracks the agent cannot draw itself (e.g. imported masks)
+    keep_items = [i for i in (base or {}).get("items", []) if i.get("track") in kept or (seed_payload is not None and i.get("track") in skipped)]
     payload, out, errs = _draft_and_validate(ctx, info, "annotate", SYSTEM_ANNOTATE, user, frames, fields, tracks, True,
-                                             {"task_schema": info.schema, "duration_s": info.duration}, "ag")
-    if seed_payload:   # keep suggested items on tracks the agent cannot draw itself (e.g. imported masks)
-        payload["items"] += [i for i in seed_payload.get("items", []) if i.get("track") in skipped]
+                                             {"task_schema": {**info.schema, "tracks": tracks}, "duration_s": info.duration}, "ag", keep_items)
     conf = _conf(out.get("confidence"))
     prov = {"agent": {"id": str(ctx.agent_id), "name": ctx.name, "provider": ctx.provider, "model": ctx.model, "model_version": ctx.model_version,
-                      "run_id": str(ctx.run_id), "confidence": conf, "notes": str(out.get("notes") or "")[:1000], "frames": refs}}
+                      "run_id": str(ctx.run_id), "confidence": conf, "notes": str(out.get("notes") or "")[:1000], "frames": refs, "kept_tracks": kept}}
     with session_scope() as db:
         ep = lock_episode(db, ctx.episode_id)
         a = svc_annotation.ensure_annotation(db, ep)

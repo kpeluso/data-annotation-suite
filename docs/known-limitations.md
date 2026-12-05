@@ -38,9 +38,10 @@
 downloaded; pickle-based annotation stores are intentionally unsupported.
 
 **AI agents**
-- Verified end to end with the built-in mock provider and with unit tests of the OpenRouter/OpenAI-style client against
-  recorded response shapes. No paid model call was made while building this: the Anthropic path and real-model output
-  quality are untested here. Use *Test* on an agent, then try one episode, before a whole batch.
+- Verified end to end with the built-in mock provider, and once with real models through OpenRouter on one DROID
+  episode (Gemini 3.8 Flash, GLM 5.4, Kimi K3.1 Pro). That shows the plumbing works; it says little about label quality:
+  nobody has compared agent output with expert labels. The direct Anthropic path has not been exercised.
+- On a rework round, boxes kept from pre-annotation stay as they are: an agent does not move a box a reviewer flagged.
 - Agents see sampled still frames of (by default) one camera: no audio, no telemetry values, no motion between frames.
   Segment boundaries are therefore only as precise as the frame spacing (episode length / frames per call).
 - Agents cannot produce mask, keypoint or polygon items; such tracks are left empty (pre-annotation suggestions on them are kept).

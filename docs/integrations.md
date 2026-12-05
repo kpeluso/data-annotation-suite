@@ -67,12 +67,22 @@ family, not benchmarked on your data):
 | Role | Model | Price | Why |
 |---|---|---|---|
 | Annotator | `google/gemini-3.8-flash` | 0.825 / 4.125 | runs on every episode: cheap, good with images |
-| Reviewer | `anthropic/claude-sonnet-5.5` | 2 / 10 | a different model family than the annotator, so the review is a real second opinion |
-| Adjudicator | `anthropic/claude-opus-5.5` | 4 / 20 | strongest reasoning; only runs on disputed episodes |
+| Reviewer | `z-ai/glm-5.4` (open weights) | 1.4 / 4.4 | Z.ai's open-weight flagship with native vision; a different model family than the annotator, so the review is a real second opinion |
+| Adjudicator | `moonshotai/kimi-k3.1-pro` (open weights) | 0.253 / 8.8 | Moonshot's open-weight multimodal reasoning flagship; a third family; only runs on disputed episodes |
 
 Other defaults: $5 spend limit per agent, $10 server-wide cap for agents on the server's keys, 24 frames per call for the
 annotator and 16 for the others at 512 px, first camera only, 2 repair rounds (annotator) / 1, hand over to a person below
-confidence 0.3 (annotator) / 0.6 (adjudicator), at most 4 successful runs per episode. Rough cost: $0.03-0.12 per episode per role.
+confidence 0.3 (annotator) / 0.6 (adjudicator), at most 4 successful runs per episode.
+
+Measured once on 2026-12-05 (DROID sample, 19.5 s, real models through OpenRouter): annotator $0.03, reviewer $0.09 (two calls),
+adjudicator $0.13 (reasoning tokens are billed as output), all first attempt, structured output accepted by all three.
+The open-weight reviewer and adjudicator were picked from the OpenRouter catalog (recency, flagship tier, image input,
+structured output), not benchmarked. Claude Sonnet 5.5 / Opus 5.5 remain in the list as closed-weight alternatives.
+
+**With SAM 3.1:** when a project has SAM pre-annotation switched on, the boxes SAM drew on a box track are kept exactly as
+drawn by the annotator agent (logged as `preannotation.kept`); the model fills the episode fields, segments, events and
+captions. After submission SAM's box check runs as a machine reviewer as usual. So a fully automatic episode is:
+SAM draws boxes -> annotator agent -> rule checks + SAM box check -> reviewer agent -> adjudicator agent if disputed.
 
 How a run works: the worker samples frames, asks the model for JSON matching a schema derived from the task schema,
 normalises and validates it with the same validator as human work, sends validation errors back for the configured

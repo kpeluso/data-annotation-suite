@@ -313,3 +313,30 @@ def test_model_answers_are_normalised_then_validated_like_human_work():
     assert catalog.clean_settings("reviewer", {"min_confidence": 0.5, "max_frames": "12", "bogus": 1}) == ({"max_frames": 12}, [])
     assert catalog.price_for("openai_compatible", "whatever")[1] is False and catalog.price_for("mock", "mock/agree") == ((0.0, 0.0), True)
     _ = (Session, User)
+
+
+def test_annotator_agent_keeps_boxes_drawn_by_preannotation(world, trio):
+    """Boxes a detector (SAM 3.1) pre-drew are kept as they are; the model fills the other tracks."""
+    from das import svc_annotation
+    from das.models import Episode
+    owner = world["owner"]
+    b = new_batch(world, "agents keep boxes")
+    ep = make_episode(world, b["id"], "boxed ep", cameras=("front",), telemetry=False)
+    boxes = [{"id": f"sam{i}", "track": "objects", "type": "bbox", "label": "gripper", "t": float(i), "stream": "front",
+              "geometry": {"kind": "bbox", "x": 0.1 * i, "y": 0.2, "w": 0.2, "h": 0.2}} for i in (1, 2, 3)]
+    with session_scope() as db:
+        e = db.get(Episode, ep)
+        svc_annotation.create_system_revision(db, e, {"format": "das.annotation/v1", "episode_labels": {}, "items": boxes}, "preannotation", None, None,
+                                              submitted=False, provenance={"provider": "meta", "model": "sam-3.1"})
+    owner.post(f"/api/episodes/{ep}/assign", {"annotator_id": trio["annotator"]["user_id"]})
+    wait_state(owner, ep, "independent_review")
+    run = wait_run(world, ep, "annotator", "succeeded")
+    with session_scope() as db:
+        r = db.scalar(select(AnnotationRevision).where(AnnotationRevision.episode_id == ep, AnnotationRevision.status == "submitted"))
+        got = [i for i in r.payload["items"] if i["track"] == "objects"]
+        assert got == boxes and r.provenance["agent"]["kept_tracks"] == ["objects"]          # untouched, none added by the model
+        assert [i["label"] for i in r.payload["items"] if i["track"] == "actions"] == ["reach", "grasp", "lift"]
+    ev = [e for e in owner.get(f"/api/agent-runs/{run['id']}")["events"] if e["kind"] == "preannotation.kept"]
+    assert ev and ev[0]["data"]["boxes"] == 3
+    prompt = json.loads(next(e for e in owner.get(f"/api/agent-runs/{run['id']}")["events"] if e["kind"] == "model.request")["data"]["prompt"])
+    assert "objects" not in [t["key"] for t in prompt["schema"]["tracks"]] and prompt["objects_already_boxed_by_detector"] == ["gripper"]
