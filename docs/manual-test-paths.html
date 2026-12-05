@@ -79,186 +79,192 @@ footer { color: var(--muted); font-size: 14px; }
   section { padding: 18px 16px; }
   h1 { font-size: 28px; }
 }
+
+details.path { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; scroll-margin-top: 60px; }
+details.path > summary { list-style: none; cursor: pointer; padding: 16px 24px; display: flex; gap: 12px; align-items: center; }
+details.path > summary::-webkit-details-marker { display: none; }
+details.path > summary::before { content: "▸"; color: var(--accent); font-size: 14px; flex: none; width: 12px; }
+details.path[open] > summary::before { content: "▾"; }
+details.path > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+details.path > summary h2 { flex: 1; min-width: 0; }
+details.path > summary .prog { font: 500 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+details.path.alldone > summary .prog { color: var(--accent); }
+details.path > .body { padding: 0 24px 22px; display: flex; flex-direction: column; gap: 14px; }
+.tools { display: flex; gap: 8px; }
+.tools button { font: 500 13px var(--mono); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 3px 8px; cursor: pointer; }
+.tools button:hover, .tools button:focus-visible { border-color: var(--accent); outline: none; }
+@media (max-width: 640px) { details.path > summary { padding: 14px 16px; } details.path > .body { padding: 0 16px 18px; } }
 </style>
 </head>
 <body>
 <div class="wrap">
 <header class="top">
   <h1>Annotation Suite: manual test paths</h1>
-  <p class="lede">Nine paths that exercise the whole product by hand, on the live site. Tick steps as you go; ticks are remembered in this browser only. Steps tagged <span class="new">first time by hand</span> are covered by automated tests but nobody has clicked that button in a browser yet, so they are the ones most likely to surprise you.</p>
+  <p class="lede">Six short paths that exercise the whole product by hand, on the live site. Click a heading to fold a path away; finished paths fold themselves. Ticks are remembered in this browser only. Steps tagged <span class="new">first time by hand</span> are covered by automated tests but nobody has clicked that button in a browser yet, so they are the ones most likely to surprise you.</p>
 </header>
 
 <nav class="strip" aria-label="Paths">
-  <a href="#setup">Setup</a><a href="#p1">1 Core loop</a><a href="#p2">2 Disagreement</a><a href="#p3">3 Machine review</a><a href="#p4">4 Media</a><a href="#p5">5 Quality gate</a><a href="#p6">6 Export</a><a href="#p7">7 Security</a><a href="#p8">8 SAM 3.1</a><a href="#p9">9 Real clips</a>
+  <a href="#s">Setup</a><a href="#a">1 All-AI + SAM</a><a href="#b">2 By hand</a><a href="#c">3 Mock agents</a><a href="#d">4 Gate &amp; export</a><a href="#e">5 Media</a><a href="#f">6 Security</a>
+  <span class="tools"><button type="button" id="openall">Expand all</button><button type="button" id="closeall">Collapse all</button></span>
   <span class="count" id="count">0 / 0 steps</span>
 </nav>
 
-<section id="setup">
-  <h2><span class="n">Setup</span>Before the first path</h2>
-  <div class="meta"><span><b>Site today:</b> <code>https://das.somuchflare.com</code></span><span><b>Reachable from:</b> devices on your tailnet only</span></div>
+<details class="path" id="s" open>
+  <summary><h2><span class="n">Setup</span>Before the first path</h2><span class="prog"></span></summary>
+  <div class="body">
+  <div class="meta"><span><b>Site:</b> <code>https://das.somuchflare.com</code></span><span><b>Reachable from:</b> devices on your tailnet only</span></div>
   <ol class="steps">
-    <li><input type="checkbox" id="s1"><label class="do" for="s1">On the server, create your owner account and a sample project with three ready-made episodes:<br><code>scripts/prod.sh cli first-run --email YOUR_EMAIL --org "YOUR ORG NAME"</code></label><span class="see">Prints an organization id and the site address. The three episodes finish processing about a minute later.</span></li>
-    <li><input type="checkbox" id="s2"><label class="do" for="s2">Open <code>https://das.somuchflare.com</code> on a device with Tailscale switched on.</label><span class="see">The sign-in page, with a normal padlock and no certificate warning.</span></li>
-    <li><input type="checkbox" id="s3"><label class="do" for="s3">Enter your email and request a sign-in link. Open the link from your inbox.</label><span class="see">Email arrives from your Resend sender within a minute. The link signs you in once and expires after 15 minutes. This is the first real email the system has sent.</span></li>
-    <li><input type="checkbox" id="s4"><label class="do" for="s4"><b>Admin &rarr; Members &amp; roles &rarr; Invite by email.</b> Invite three more addresses you can read, one per role: annotator, reviewer, adjudicator. Gmail-style plus addresses work (<code>you+annotator@…</code>).</label><span class="see">Each invitation is listed as pending and each address receives an email. The system refuses to let one person annotate and review the same episode, which is why you need separate accounts.</span></li>
-    <li><input type="checkbox" id="s5"><label class="do" for="s5">Open each invitation in a separate browser profile or private window so you can stay signed in as all four people.</label><span class="see">Each account lands on <b>My work</b> with empty queues.</span></li>
+    <li><input type="checkbox" id="s1"><label class="do" for="s1">Open <code>https://das.somuchflare.com</code> on a device with Tailscale switched on and sign in with the emailed link.</label><span class="see">The sign-in page with a normal padlock. The link signs you in once and expires after 15 minutes.</span></li>
+    <li><input type="checkbox" id="s2"><label class="do" for="s2">Decide how you will play the roles. Easiest: the gold <b>View as</b> switch in the top bar (god accounts), which turns your one account into <span class="who">annotator</span>, <span class="who">reviewer</span>, <span class="who">adjudicator</span> or <span class="who">customer</span>. Otherwise invite three more addresses under Project admin &rarr; Members &amp; roles and keep each signed in in its own private window.</label><span class="see">With View as, the page reloads at <b>My work</b> in that role. Gods may hold several roles on one episode; everyone else is refused.</span></li>
   </ol>
-</section>
-
-<section id="p1">
-  <h2><span class="n">Path 1</span>Core loop: annotate, blind review, approve</h2>
-  <div class="meta"><span><b>Needs:</b> sample batch A, one Ready episode</span><span><b>About:</b> 10 minutes</span></div>
+  </div>
+</details>
+<details class="path" id="a">
+  <summary><h2><span class="n">Path 1</span>All-AI run: SAM 3.1 draws boxes, agents annotate, review and adjudicate</h2><span class="prog"></span></summary>
+  <div class="body">
+  <div class="meta"><span><b>Needs:</b> project "Robot demo: DROID + SAM 3.1", batch "DROID sample 2 (for the all-AI test)"</span><span><b>Cost:</b> about 25 to 35 cents on your OpenRouter key, about 9 cents on your Meta key</span><span><b>About:</b> 5 minutes, 3 of them waiting</span></div>
   <ol class="steps">
-    <li><input type="checkbox" id="a1"><label class="do" for="a1"><span class="who">owner</span> Projects &rarr; sample project &rarr; Sample batch A &rarr; <b>Assign</b> on episode 001. Pick the annotator and the reviewer.</label><span class="see">State becomes Assigned. Choosing the same person for both roles is refused.</span></li>
-    <li><input type="checkbox" id="a2"><label class="do" for="a2"><span class="who">annotator</span> My work &rarr; open the episode &rarr; <b>Annotate</b>. Press <kbd>Space</kbd>.</label><span class="see">Both cameras play together. The sync read-out stays within a few tens of milliseconds.</span></li>
-    <li><input type="checkbox" id="a3"><label class="do" for="a3"><span class="who">annotator</span> Drag on the Actions lane to draw two or three segments and give each a label. On the Episode tab set Task outcome to <b>success</b> and Usable for training.</label><span class="see">The header shows Saving, then Saved with a time. Reloading the page keeps your work.</span></li>
-    <li><input type="checkbox" id="a4"><label class="do" for="a4"><span class="who">annotator</span> Open the Validation tab, fix anything listed, then <b>Submit for review</b>.</label><span class="see">The episode leaves your queue. If something is invalid you get the list and nothing is submitted.</span></li>
-    <li><input type="checkbox" id="a5"><label class="do" for="a5"><span class="who">reviewer</span> My work &rarr; open &rarr; <b>Review</b>.</label><span class="see">Blind phase: video and telemetry only, with a notice that the annotation is hidden.</span></li>
-    <li><input type="checkbox" id="a6"><label class="do" for="a6"><span class="who">reviewer</span> Answer the episode fields with the same outcome (<b>success</b>) and submit the independent pass.</label><span class="see">The final phase opens with Compare, Annotation and Machine tabs. Compare shows no label difference.</span></li>
-    <li><input type="checkbox" id="a7"><label class="do" for="a7"><span class="who">reviewer</span> Choose verdict <b>approve</b> and <b>Submit review</b>.</label><span class="see">Episode becomes Approved.</span></li>
-    <li><input type="checkbox" id="a8"><label class="do" for="a8"><span class="who">owner</span> Open the episode page. Look at Revisions and State timeline.</label><span class="see">Revision 1 is submitted with a content hash. The timeline reads annotating, submitted, independent review, approved, each with who and when.</span></li>
+    <li><input type="checkbox" id="a1"><label class="do" for="a1"><span class="new">first time by hand</span> <span class="who">owner</span> Open the project &rarr; <b>Project admin</b> &rarr; <b>AI agents</b>. Press <b>Test</b> on one agent.</label><span class="see">Three agents: annotator on Gemini 3.8 Flash, reviewer on GLM 5.4, adjudicator on Kimi K3.1 Pro, each on the server key with a $2 limit. Test answers "Connection works" within a few seconds.</span></li>
+    <li><input type="checkbox" id="a2"><label class="do" for="a2"><span class="new">first time by hand</span> <span class="who">owner</span> Open the batch &rarr; <b>Assign</b> on the episode. Pick the three AI agents as annotator, reviewer and adjudicator &rarr; Assign.</label><span class="see">The row shows "AI annotator working", then In review with "AI reviewer working", possibly Adjudication with "AI adjudicator working", and ends <b>Approved</b> after about three minutes. No further clicks.</span></li>
+    <li><input type="checkbox" id="a3"><label class="do" for="a3"><span class="who">owner</span> Open the episode page. Look at Revisions and State timeline.</label><span class="see">The submitted revision is authored by the AI annotator. Its 191 boxes on the Objects lane are the ones SAM 3.1 drew when the episode was imported; the action segments, events and episode fields come from the model.</span></li>
+    <li><input type="checkbox" id="a4"><label class="do" for="a4"><span class="new">first time by hand</span> Project admin &rarr; AI agents &rarr; <b>Activity log</b>. Open the annotator run, then the reviewer run, and expand "details" on a model request.</label><span class="see">Annotator: "Kept 191 pre-annotated box(es)", one model call, validation passed, cost. Reviewer: two calls; the first prompt (independent pass) does not contain the annotation, the second does. Each run shows tokens and dollars.</span></li>
+    <li><input type="checkbox" id="a5"><label class="do" for="a5"><span class="new">first time by hand</span> In the log, switch to <b>All events</b> and search for the episode name or a word such as <code>validation</code>.</label><span class="see">Matching events only. The same run in batch "DROID sample" (already finished) is there to compare against.</span></li>
   </ol>
-</section>
-
-<section id="p2">
-  <h2><span class="n">Path 2</span>Disagreement goes to the adjudicator</h2>
-  <div class="meta"><span><b>Needs:</b> episode 002, Ready</span><span><b>Proves:</b> a blind disagreement cannot be approved silently</span></div>
+  </div>
+</details>
+<details class="path" id="b">
+  <summary><h2><span class="n">Path 2</span>By hand: annotate, blind review, disagreement, adjudication</h2><span class="prog"></span></summary>
+  <div class="body">
+  <div class="meta"><span><b>Needs:</b> "Sample: tabletop pick and place", Sample batch A, episode 001</span><span><b>Uses:</b> the built-in mock machine reviewer, which costs nothing</span><span><b>About:</b> 15 minutes</span></div>
   <ol class="steps">
-    <li><input type="checkbox" id="b1"><label class="do" for="b1"><span class="who">owner</span> Assign episode 002. <span class="who">annotator</span> Label it with Task outcome <b>success</b> and submit.</label><span class="see">Episode moves to review.</span></li>
-    <li><input type="checkbox" id="b2"><label class="do" for="b2"><span class="who">reviewer</span> In the blind pass set Task outcome to <b>partial</b>. Submit, then give verdict <b>approve</b> anyway.</label><span class="see">Episode goes to <b>Adjudication</b>, not Approved, with reason Label disagreement.</span></li>
-    <li><input type="checkbox" id="b3"><label class="do" for="b3"><span class="who">adjudicator</span> My work &rarr; open &rarr; <b>Adjudicate</b>. Click a difference on the Dispute tab.</label><span class="see">Two stacked timelines, annotator above reviewer, with one playhead. The video seeks to the difference.</span></li>
-    <li><input type="checkbox" id="b4"><label class="do" for="b4"><span class="who">adjudicator</span> Decision tab &rarr; <b>Accept annotator</b>. Try to confirm with a rationale shorter than 10 characters, then write a real one.</label><span class="see">The short rationale is refused. With a real one the episode becomes Approved.</span></li>
-    <li><input type="checkbox" id="b5"><label class="do" for="b5"><span class="who">owner</span> Batch &rarr; <b>Audit</b>.</label><span class="see">Entries <code>review.blind_recorded</code>, <code>review.final_recorded</code>, a transition to adjudication, and <code>adjudication.resolved</code> carrying your rationale.</span></li>
-    <li><input type="checkbox" id="b6"><label class="do" for="b6"><span class="new">first time by hand</span> Repeat on another episode and choose <b>Corrected…</b> in the Decision tab: edit the annotation, then submit.</label><span class="see">A new revision authored by the adjudicator becomes the approved one. The annotator's original revision is still listed, unchanged.</span></li>
+    <li><input type="checkbox" id="b1"><label class="do" for="b1"><span class="who">owner</span> Sample batch A &rarr; <b>Assign</b> on episode 001. Pick a human annotator and a human reviewer.</label><span class="see">State becomes Assigned. Choosing the same person for both is refused (allowed only for god accounts).</span></li>
+    <li><input type="checkbox" id="b2"><label class="do" for="b2"><span class="who">annotator</span> My work &rarr; open the episode &rarr; <b>Annotate</b>. Press <kbd>Space</kbd>. Drag two or three segments on the Actions lane and label them; set Task outcome <b>success</b> and Usable for training; add a caption whose text ends with <code>[mock:critical]</code>.</label><span class="see">Both cameras play together, in sync. The header shows Saving, then Saved; a reload keeps your work.</span></li>
+    <li><input type="checkbox" id="b3"><label class="do" for="b3"><span class="who">annotator</span> Validation tab, fix anything listed, then <b>Submit for review</b>.</label><span class="see">The episode leaves your queue. If something is invalid you get the list and nothing is submitted.</span></li>
+    <li><input type="checkbox" id="b4"><label class="do" for="b4"><span class="who">reviewer</span> My work &rarr; open &rarr; <b>Review</b>. In the blind pass set Task outcome to <b>partial</b> and submit it.</label><span class="see">Blind phase shows video and telemetry only, with a notice that the annotation is hidden. After submitting, Compare, Annotation and Machine tabs appear; Compare shows the outcome difference.</span></li>
+    <li><input type="checkbox" id="b5"><label class="do" for="b5"><span class="who">reviewer</span> Open the <b>Machine</b> tab, then give verdict <b>approve</b> anyway.</label><span class="see">The review from provider <code>mock</code> rejects with one critical finding on your caption, with model, version and rubric. The episode goes to <b>Adjudication</b>, not Approved (label disagreement, human-machine conflict). The annotation is untouched.</span></li>
+    <li><input type="checkbox" id="b6"><label class="do" for="b6"><span class="new">first time by hand</span> <span class="who">adjudicator</span> My work &rarr; <b>Adjudicate</b>. Click a difference on the Dispute tab. Decision tab &rarr; <b>Corrected…</b>: try a rationale under 10 characters, then edit the annotation and submit with a real one.</label><span class="see">Two stacked timelines with one playhead; the video seeks to the difference. The short rationale is refused. A new revision authored by the adjudicator becomes the approved one; the annotator's original is still listed, unchanged.</span></li>
+    <li><input type="checkbox" id="b7"><label class="do" for="b7"><span class="who">owner</span> Episode page: Revisions and State timeline. Batch &rarr; <b>Audit</b>.</label><span class="see">The timeline reads annotating, submitted, independent review, adjudication, approved, each with who and when. Audit has <code>review.blind_recorded</code>, <code>review.final_recorded</code> and <code>adjudication.resolved</code> with your rationale.</span></li>
   </ol>
-</section>
-
-<section id="p3">
-  <h2><span class="n">Path 3</span>Machine review disagrees with the human</h2>
-  <div class="meta"><span><b>Needs:</b> episode 003, Ready</span><span><b>Uses:</b> the built-in mock reviewer, which costs nothing</span></div>
+  </div>
+</details>
+<details class="path" id="c">
+  <summary><h2><span class="n">Path 3</span>Mock agents: a free automatic run, a failure with its reason, a retry</h2><span class="prog"></span></summary>
+  <div class="body">
+  <div class="meta"><span><b>Needs:</b> Sample batch A, episodes 002 and 003</span><span><b>Cost:</b> nothing; the mock calls no model</span><span><b>About:</b> 8 minutes</span></div>
   <ol class="steps">
-    <li><input type="checkbox" id="c1"><label class="do" for="c1"><span class="who">annotator</span> Label the episode and add a caption whose text ends with <code>[mock:critical]</code>. Submit.</label><span class="see">Submission succeeds. Automated reviewers run in the background within a few seconds.</span></li>
-    <li><input type="checkbox" id="c2"><label class="do" for="c2"><span class="who">reviewer</span> Do the blind pass with the same answers as the annotator. Open the <b>Machine</b> tab.</label><span class="see">Two machine reviews. The deterministic one approves or lists telemetry findings. The one from provider <code>mock</code> rejects with one critical finding that points at your caption and shows model, version and rubric.</span></li>
-    <li><input type="checkbox" id="c3"><label class="do" for="c3"><span class="who">reviewer</span> Approve anyway.</label><span class="see">Episode goes to Adjudication with reason Human-machine conflict. The annotation itself is untouched: machine output is advice, never an edit.</span></li>
-    <li><input type="checkbox" id="c4"><label class="do" for="c4"><span class="who">owner</span> Admin &rarr; <b>Integrations</b>.</label><span class="see">Email mode is Resend. The SAM reviewer is available. The VLM reviewer and Argus say not available and give the reason. Nothing else is affected.</span></li>
+    <li><input type="checkbox" id="c1"><label class="do" for="c1"><span class="new">first time by hand</span> <span class="who">owner</span> Sample project &rarr; Project admin &rarr; AI agents &rarr; <b>New agent</b>. Walk the wizard three times, one per role, each time switching Provider to <b>Built-in mock</b>, model <code>mock/agree</code>.</label><span class="see">Each step pre-fills the suggested real model, price, $5 limit and settings before you switch. Three agents listed, $0.00 spent.</span></li>
+    <li><input type="checkbox" id="c2"><label class="do" for="c2"><span class="new">first time by hand</span> Create a fourth agent: annotator, Built-in mock, model <code>mock/invalid-output</code>.</label><span class="see">Listed next to the others.</span></li>
+    <li><input type="checkbox" id="c3"><label class="do" for="c3"><span class="new">first time by hand</span> Sample batch A: assign episode 002 to the three <code>mock/agree</code> agents. Assign episode 003 to the <code>invalid-output</code> annotator plus the mock reviewer and adjudicator.</label><span class="see">002 reaches Approved in under a minute. 003 stays Annotating with a red note: "AI annotator failed", code <code>validation_failed</code>, and the reason in words.</span></li>
+    <li><input type="checkbox" id="c4"><label class="do" for="c4"><span class="new">first time by hand</span> Follow "Open the agent log" on 003. Then edit that agent, change its model to <code>mock/agree</code>, reopen the failed run and press <b>Retry this work</b>.</label><span class="see">The run shows two validation failures and the kept draft. After the retry a new run succeeds and 003 goes on to Approved.</span></li>
+    <li><input type="checkbox" id="c5"><label class="do" for="c5"><span class="new">first time by hand</span> Activity log &rarr; Runs &rarr; filter "Problems". Then All events &rarr; filter "Warnings and errors".</label><span class="see">The failed run with its reason; the validation warnings and the failure event. Nothing from episode 002.</span></li>
   </ol>
-</section>
-
-<section id="p4">
-  <h2><span class="n">Path 4</span>Media: upload, playback, and a broken file</h2>
+  </div>
+</details>
+<details class="path" id="d">
+  <summary><h2><span class="n">Path 4</span>Quality gate, export and the customer's view</h2><span class="prog"></span></summary>
+  <div class="body">
+  <div class="meta"><span><b>Needs:</b> Sample batch A with all three episodes approved (paths 2 and 3)</span><span><b>Default thresholds:</b> pass rate ≥ 90 %, indeterminate ≤ 10 %, critical defects = 0, human review coverage = 100 %</span></div>
+  <ol class="steps">
+    <li><input type="checkbox" id="d1"><label class="do" for="d1"><span class="who">owner</span> Sample batch A &rarr; <b>QA dashboard</b> &rarr; <b>Run quality gate</b>, then <b>Verify reproducibility</b>.</label><span class="see">Human review coverage fails at about 33 %: only episode 001 was reviewed by a person, and agent reviews count separately. Recommendation is <b>Rework</b>. Verify says reproduced.</span></li>
+    <li><input type="checkbox" id="d2"><label class="do" for="d2">Try <b>Accept</b> with no rationale, then with one.</label><span class="see">Refused without a rationale. With one, the batch becomes Accepted and the override is recorded.</span></li>
+    <li><input type="checkbox" id="d3"><label class="do" for="d3"><span class="who">owner</span> <b>Exports</b> &rarr; Request export. Download when done and unpack.</label><span class="see"><code>manifest.json</code>, <code>episodes.jsonl</code>, <code>annotations/items.parquet</code>, <code>annotations/episode_labels.parquet</code>, a <code>lerobot/</code> folder and <code>audit.jsonl</code>. Episode 001 carries the adjudicator's corrected annotation.</span></li>
+    <li><input type="checkbox" id="d4"><label class="do" for="d4"><span class="who">owner</span> <b>Sharing</b> &rarr; turn on Share this batch with customers. <span class="who">customer</span> Reports &rarr; open the report, then an episode. Then paste the address of a batch that is not shared.</label><span class="see">Gate outcome and headline metrics only, no per-person detail, no export button; the episode plays read-only. The unshared batch is Not found.</span></li>
+    <li><input type="checkbox" id="d5"><label class="do" for="d5"><span class="new">first time by hand</span> <span class="who">owner</span> Project admin &rarr; QA policies &rarr; <b>New version…</b>: first save an invalid definition, then lower <code>human_review_coverage</code> to 0 and save.</label><span class="see">The invalid one is rejected with reasons. The valid one becomes current and the old version stays listed; the earlier gate result still reproduces against the version it used. New batches on this policy accept fully automatic review.</span></li>
+  </ol>
+  </div>
+</details>
+<details class="path" id="e">
+  <summary><h2><span class="n">Path 5</span>Media: upload, playback, and a broken file</h2><span class="prog"></span></summary>
+  <div class="body">
   <div class="meta"><span><b>Needs:</b> two short MP4 clips on your computer, plus any text file renamed to <code>broken.mp4</code></span></div>
   <ol class="steps">
-    <li><input type="checkbox" id="d1"><label class="do" for="d1"><span class="who">owner</span> Sample project &rarr; <b>New batch</b>, name it, Create batch.</label><span class="see">Batch appears with status Open.</span></li>
-    <li><input type="checkbox" id="d2"><label class="do" for="d2"><span class="who">owner</span> Episodes tab &rarr; drop both clips, name the cameras <code>front</code> and <code>wrist</code> &rarr; <b>Create, upload and ingest</b>.</label><span class="see">Progress bars, then Validating, then Ready. Uploads go to the same host on port 9443.</span></li>
-    <li><input type="checkbox" id="d3"><label class="do" for="d3"><span class="who">owner</span> Open the episode page &rarr; Media &amp; metadata.</label><span class="see">Each camera lists resolution, frame rate and duration, and the original file with its SHA-256.</span></li>
-    <li><input type="checkbox" id="d4"><label class="do" for="d4"><span class="who">owner</span> Create another episode and upload <code>broken.mp4</code>.</label><span class="see">Ingest failed, with a message that the file is not a readable video and what to do next.</span></li>
-    <li><input type="checkbox" id="d5"><label class="do" for="d5"><span class="new">first time by hand</span> Press <b>Discard this upload</b>, add a good clip with Add media, then <b>Retry ingestion</b>.</label><span class="see">Episode becomes Ready. The discarded file no longer blocks it.</span></li>
-    <li><input type="checkbox" id="d6"><label class="do" for="d6">Upload the largest robot video you realistically expect to use.</label><span class="see">Completes and plays. Files above a few hundred megabytes have never been tried; note how long processing takes.</span></li>
+    <li><input type="checkbox" id="e1"><label class="do" for="e1"><span class="who">owner</span> Sample project &rarr; <b>New batch</b>. Episodes tab &rarr; drop both clips, name the cameras <code>front</code> and <code>wrist</code> &rarr; <b>Create, upload and ingest</b>.</label><span class="see">Progress bars, then Validating, then Ready. Uploads go to the same host on port 9443.</span></li>
+    <li><input type="checkbox" id="e2"><label class="do" for="e2">Open the episode page &rarr; Media &amp; metadata, and play it.</label><span class="see">Each camera lists resolution, frame rate and duration, and the original file with its SHA-256.</span></li>
+    <li><input type="checkbox" id="e3"><label class="do" for="e3">Create another episode and upload <code>broken.mp4</code>.</label><span class="see">Ingest failed, with a message that the file is not a readable video and what to do next.</span></li>
+    <li><input type="checkbox" id="e4"><label class="do" for="e4"><span class="new">first time by hand</span> Press <b>Discard this upload</b>, add a good clip with Add media, then <b>Retry ingestion</b>.</label><span class="see">Episode becomes Ready. The discarded file no longer blocks it.</span></li>
   </ol>
-</section>
-
-<section id="p5">
-  <h2><span class="n">Path 5</span>Batch quality gate: one pass, one fail</h2>
-  <div class="meta"><span><b>Default thresholds:</b> pass rate ≥ 90 %, indeterminate ≤ 10 %, critical defects = 0, human review coverage = 100 %</span></div>
-  <h3>Passing batch</h3>
-  <ol class="steps">
-    <li><input type="checkbox" id="e1"><label class="do" for="e1"><span class="who">owner</span> With every episode of Sample batch A approved (paths 1 to 3, after the adjudicator resolves them), open <b>QA dashboard</b> &rarr; <b>Run quality gate</b>.</label><span class="see">Every check passes and the recommendation is Accept. If an episode is still in progress the run is refused and the blocker is named.</span></li>
-    <li><input type="checkbox" id="e2"><label class="do" for="e2"><b>Verify reproducibility</b>, then <b>Accept</b>.</label><span class="see">Result says reproduced. Batch status becomes Accepted.</span></li>
-  </ol>
-  <h3>Failing batch</h3>
-  <ol class="steps">
-    <li><input type="checkbox" id="e3"><label class="do" for="e3">In a new batch of two episodes, approve one normally. For the other, the reviewer picks verdict <b>uncertain</b> and the adjudicator decides <b>Indeterminate</b>.</label><span class="see">One Approved, one Indeterminate.</span></li>
-    <li><input type="checkbox" id="e4"><label class="do" for="e4"><span class="who">owner</span> <b>Run quality gate</b>.</label><span class="see">Episode pass rate 50 % fails. Indeterminate rate 50 % fails. Recommendation is Rework.</span></li>
-    <li><input type="checkbox" id="e5"><label class="do" for="e5">Try <b>Accept</b> with no rationale.</label><span class="see">Refused: an override needs a written rationale.</span></li>
-    <li><input type="checkbox" id="e6"><label class="do" for="e6"><span class="new">first time by hand</span> Choose <b>Rework</b>, tick the episode to redo, give a rationale, confirm.</label><span class="see">Batch status Rework. The ticked episode is back in the annotator's queue with the reviewer's feedback. The failed result stays in Result history.</span></li>
-    <li><input type="checkbox" id="e7"><label class="do" for="e7"><span class="new">first time by hand</span> Admin &rarr; QA policies &rarr; <b>New version…</b>, change one threshold, save. Try an invalid definition too.</label><span class="see">The invalid one is rejected with reasons. The valid one becomes current, and the old version stays listed. Earlier gate results still reproduce against the version they used.</span></li>
-  </ol>
-</section>
-
-<section id="p6">
-  <h2><span class="n">Path 6</span>Export and the customer's view</h2>
-  <div class="meta"><span><b>Needs:</b> the accepted batch from path 5, plus one more address invited with the customer role</span></div>
-  <ol class="steps">
-    <li><input type="checkbox" id="f1"><label class="do" for="f1"><span class="who">owner</span> Accepted batch &rarr; <b>Exports</b> &rarr; Request export. Download when it says done and unpack it.</label><span class="see">The archive holds <code>manifest.json</code>, <code>episodes.jsonl</code>, <code>annotations/items.parquet</code>, <code>annotations/episode_labels.parquet</code>, a <code>lerobot/</code> folder and <code>audit.jsonl</code>. The adjudicated episode from path 2 shows outcome success.</span></li>
-    <li><input type="checkbox" id="f2"><label class="do" for="f2"><span class="who">owner</span> <b>Sharing</b> &rarr; turn on Share this batch with customers. Leave downloads off.</label><span class="see">Saved.</span></li>
-    <li><input type="checkbox" id="f3"><label class="do" for="f3"><span class="who">customer</span> Sign in &rarr; <b>Reports</b> &rarr; open the report, then an episode.</label><span class="see">Gate outcome and headline metrics only, with no per-annotator or per-reviewer detail. The episode plays with its approved annotation, read-only. There is no export button.</span></li>
-    <li><input type="checkbox" id="f4"><label class="do" for="f4"><span class="who">customer</span> Paste the address of a batch that is not shared.</label><span class="see">Not found.</span></li>
-  </ol>
-</section>
-
-<section id="p7">
-  <h2><span class="n">Path 7</span>Security checks</h2>
+  </div>
+</details>
+<details class="path" id="f">
+  <summary><h2><span class="n">Path 6</span>Security checks</h2><span class="prog"></span></summary>
+  <div class="body">
   <div class="meta"><span><b>Proves:</b> the site is private and sessions behave</span></div>
   <ol class="steps">
-    <li><input type="checkbox" id="g1"><label class="do" for="g1">Turn Tailscale off on your phone or laptop and open the site address.</label><span class="see">It does not load at all. This is the one check nobody but you can make.</span></li>
-    <li><input type="checkbox" id="g2"><label class="do" for="g2">Open a sign-in link a second time.</label><span class="see">Refused: each link works once.</span></li>
-    <li><input type="checkbox" id="g3"><label class="do" for="g3">Request a sign-in link for an address that has no account.</label><span class="see">The same neutral message as for a real account, and no email is sent.</span></li>
-    <li><input type="checkbox" id="g4"><label class="do" for="g4">Copy a video address (ends in <code>.m3u8</code>) from the browser's network panel and open it in a private window.</label><span class="see">Refused without a session.</span></li>
-    <li><input type="checkbox" id="g5"><label class="do" for="g5"><span class="who">annotator</span> Paste the address of the Admin page, or of an episode assigned to nobody.</label><span class="see">Forbidden or Not found. The annotator cannot see the batch audit or the QA dashboard.</span></li>
-    <li><input type="checkbox" id="g6"><label class="do" for="g6">Sign out, then press the browser's Back button.</label><span class="see">Any action sends you to the sign-in page.</span></li>
-    <li><input type="checkbox" id="g7"><label class="do" for="g7"><span class="new">first time by hand</span> <span class="who">owner</span> Admin &rarr; Members &amp; roles: revoke a pending invitation, then open its link.</label><span class="see">The link no longer grants access.</span></li>
+    <li><input type="checkbox" id="f1"><label class="do" for="f1">Turn Tailscale off on your phone or laptop and open the site address.</label><span class="see">It does not load at all. This is the one check nobody but you can make.</span></li>
+    <li><input type="checkbox" id="f2"><label class="do" for="f2">Open a sign-in link a second time.</label><span class="see">Refused: each link works once.</span></li>
+    <li><input type="checkbox" id="f3"><label class="do" for="f3">Copy a video address (ends in <code>.m3u8</code>) from the browser's network panel and open it in a private window.</label><span class="see">Refused without a session.</span></li>
+    <li><input type="checkbox" id="f4"><label class="do" for="f4"><span class="who">annotator</span> Paste the address of the Project admin page (including <code>#agents</code>), or of an episode assigned to nobody.</label><span class="see">Forbidden or Not found. An annotator cannot see agents, their keys or logs, the batch audit or the QA dashboard.</span></li>
+    <li><input type="checkbox" id="f5"><label class="do" for="f5"><span class="new">first time by hand</span> <span class="who">owner</span> Edit an AI agent and look at the key step; then Members &amp; roles: revoke a pending invitation and open its link.</label><span class="see">A stored key is shown only as its last four characters, never in full. The revoked link no longer grants access.</span></li>
   </ol>
-</section>
-
-<section id="p8">
-  <h2><span class="n">Path 8</span>SAM 3.1: suggested boxes and the box check</h2>
-  <div class="meta"><span><b>Needs:</b> project "Robot demo: DROID + SAM 3.1" (one real robot episode, three cameras)</span><span><b>Cost:</b> about 9 cents per submission on your Meta key</span></div>
-  <ol class="steps">
-    <li><input type="checkbox" id="h1"><label class="do" for="h1"><span class="who">owner</span> Invite your annotator and reviewer addresses to this project (Admin &rarr; Members &amp; roles), then <b>Assign</b> the episode.</label><span class="see">State becomes Assigned.</span></li>
-    <li><input type="checkbox" id="h2"><label class="do" for="h2"><span class="new">first time by hand</span> <span class="who">annotator</span> Open the episode &rarr; <b>Annotate</b>. Look at the Objects (boxes) lane and scrub through the video.</label><span class="see">Boxes are already there, one per second: <code>gripper</code> around the robot arm, <code>container</code> around the bowl, <code>target_object</code> around the toys. SAM drew them when the episode finished processing. They follow the objects as they move.</span></li>
-    <li><input type="checkbox" id="h3"><label class="do" for="h3"><span class="who">annotator</span> Drag one <code>container</code> box so it sits on empty table, well away from the bowl. Fill in the required fields and action segments, then submit.</label><span class="see">Submission succeeds. Within about half a minute the automated reviewers have run.</span></li>
-    <li><input type="checkbox" id="h4"><label class="do" for="h4"><span class="who">reviewer</span> Do the blind pass, then open the <b>Machine</b> tab.</label><span class="see">A review from provider <code>meta</code>, model <code>sam-3.1</code>. It lists how many boxes it checked and one critical finding on the box you moved, with the overlap percentage and SAM's own box as the suggested correction.</span></li>
-    <li><input type="checkbox" id="h5"><label class="do" for="h5"><span class="who">reviewer</span> Approve anyway.</label><span class="see">Episode goes to Adjudication, reason Human-machine conflict.</span></li>
-    <li><input type="checkbox" id="h6"><label class="do" for="h6">On the server: <code>scripts/prod.sh cli sam-usage</code></label><span class="see">Dollars spent on SAM so far and the limit (15). Calls stop when the limit is reached; the rest of the system carries on without SAM.</span></li>
-  </ol>
-</section>
-
-<section id="p9">
-  <h2><span class="n">Path 9</span>Real clips: the Poseidon preview projects</h2>
-  <div class="meta"><span><b>Needs:</b> the four "PSDN preview" projects (11 clips: kitchen tasks, laundry, a humanoid robot)</span><span><b>Terms:</b> private review only, so no AI model sees these clips</span></div>
-  <ol class="steps">
-    <li><input type="checkbox" id="i1"><label class="do" for="i1"><span class="who">owner</span> Open each PSDN preview project and play one episode.</label><span class="see">Real footage up to 1080p plays smoothly. The task instruction is the clip's title, such as "Folding Laundry". The project is marked not for commercial use.</span></li>
-    <li><input type="checkbox" id="i2"><label class="do" for="i2">Run one clip through Path 1 with real labels: segment the actions you actually see.</label><span class="see">The same loop works on real, longer video. Note anything awkward about labelling 40 to 60 seconds of dense activity; that is the feedback worth having.</span></li>
-    <li><input type="checkbox" id="i3"><label class="do" for="i3"><span class="who">reviewer</span> Check the Machine tab on that episode.</label><span class="see">Only the rules checker and the mock appear. There is no review from <code>meta</code>.</span></li>
-  </ol>
-</section>
-
-<section id="report">
-  <h2><span class="n">After</span>When something does not match</h2>
+  </div>
+</details>
+<details class="path" id="left">
+  <summary><h2><span class="n">Note</span>What this shorter version leaves out</h2><span class="prog"></span></summary>
+  <div class="body">
+  <p>The earlier page had nine paths and 50 steps; this one has six paths and 33. Everything below is still covered by the automated tests, but is no longer clicked by hand here:</p>
   <ul class="plain">
-    <li>Note the path and step number, the account you were signed in as, and the time. Every request is logged with a correlation id, so that is enough to find it.</li>
-    <li>On the server, <code>scripts/prod.sh status</code> shows whether each process is up, and logs are in <code>~/das-prod-data/logs</code>.</li>
-    <li>An episode stuck in Validating for more than a few minutes usually means the worker is busy or down. It processes one video at a time by design.</li>
-    <li>The longer guide with background, role walkthroughs and troubleshooting is <code>docs/WHAT_WE_BUILT_AND_HOW_TO_TEST.md</code> in the repository.</li>
+    <li>A plain human approve with no disagreement (the same transitions now happen in paths 1 and 3, done by agents).</li>
+    <li>The gate decision <b>Rework</b> sending ticked episodes back to the annotator, and a failing batch built from an Indeterminate episode. Never clicked by hand.</li>
+    <li>Moving a SAM box by hand so SAM's box check flags it (old path 8), and <code>scripts/prod.sh cli sam-usage</code> for the Meta spend.</li>
+    <li>The four "PSDN preview" projects: real clips, External AI switched off, so real-model agents are refused there and only the mock can be assigned.</li>
+    <li>Agent edge cases: provider down (<code>mock/unavailable</code>, three attempts), spend limit reached, an adjudicator that hands over to a person (<code>mock/low-confidence</code>), a reviewer that rejects so the agent reworks (<code>mock/reject</code>).</li>
+    <li>Sign-in link for an unknown address, sign out then Back, the Integrations page, and uploading a very large video.</li>
   </ul>
-</section>
-<footer>Ticks are stored in this browser only and are not shared with anyone else who opens the page.</footer>
+  </div>
+</details>
+
+<details class="path" id="report">
+  <summary><h2><span class="n">After</span>When something does not match</h2><span class="prog"></span></summary>
+  <div class="body">
+  <ul class="plain">
+    <li>Note the path and step number, the account or role you were in, and the time. Every request is logged with a correlation id, so that is enough to find it.</li>
+    <li>For anything an agent did, the Activity log (Project admin &rarr; AI agents) has the reason; open the run for every step.</li>
+    <li>On the server, <code>scripts/prod.sh status</code> shows whether each process is up, and logs are in <code>~/das-prod-data/logs</code>.</li>
+    <li>An episode stuck in Validating for more than a few minutes usually means the worker is busy or down. It processes one job at a time by design.</li>
+    <li>The longer guide is <code>docs/WHAT_WE_BUILT_AND_HOW_TO_TEST.md</code> in the repository.</li>
+  </ul>
+  </div>
+</details>
+<footer>Ticks and which paths are folded are stored in this browser only and are not shared with anyone else who opens the page.</footer>
 </div>
 <script>
 (function () {
-  var KEY = 'das-test-paths-v1', state = {};
+  var KEY = 'das-test-paths-v2', state = {};
   try { state = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { state = {}; }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  var paths = Array.prototype.slice.call(document.querySelectorAll('details.path'));
   var boxes = Array.prototype.slice.call(document.querySelectorAll('ol.steps input[type=checkbox]'));
-  function refresh() {
+  function refresh(auto) {
     var done = 0;
     boxes.forEach(function (b) { b.closest('li').classList.toggle('checked', b.checked); if (b.checked) done++; });
     document.getElementById('count').textContent = done + ' / ' + boxes.length + ' steps';
-    document.querySelectorAll('.strip a').forEach(function (a) {
-      var sec = document.querySelector(a.getAttribute('href'));
-      var bs = sec ? sec.querySelectorAll('input[type=checkbox]') : [];
-      var all = bs.length > 0 && Array.prototype.every.call(bs, function (b) { return b.checked; });
-      a.classList.toggle('done', all);
+    paths.forEach(function (d) {
+      var bs = d.querySelectorAll('input[type=checkbox]'), n = 0;
+      Array.prototype.forEach.call(bs, function (b) { if (b.checked) n++; });
+      var all = bs.length > 0 && n === bs.length;
+      d.querySelector('.prog').textContent = bs.length ? n + ' / ' + bs.length : '';
+      d.classList.toggle('alldone', all);
+      var a = document.querySelector('.strip a[href="#' + d.id + '"]');
+      if (a) a.classList.toggle('done', all);
+      if (all && auto === d) d.open = false;   // a path folds itself when its last step is ticked
     });
   }
+  paths.forEach(function (d) {
+    var k = 'open:' + d.id;
+    if (k in state) d.open = !!state[k];
+    d.addEventListener('toggle', function () { state[k] = d.open; save(); });
+  });
   boxes.forEach(function (b) {
     b.checked = !!state[b.id];
-    b.addEventListener('change', function () {
-      state[b.id] = b.checked;
-      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
-      refresh();
-    });
+    b.addEventListener('change', function () { state[b.id] = b.checked; save(); refresh(b.closest('details.path')); });
   });
-  refresh();
+  function setAll(v) { paths.forEach(function (d) { d.open = v; }); }
+  document.getElementById('openall').addEventListener('click', function () { setAll(true); });
+  document.getElementById('closeall').addEventListener('click', function () { setAll(false); });
+  document.querySelectorAll('.strip a').forEach(function (a) {
+    a.addEventListener('click', function () { var d = document.querySelector(a.getAttribute('href')); if (d) d.open = true; });
+  });
+  refresh(null);
 })();
 </script>
 </body>
