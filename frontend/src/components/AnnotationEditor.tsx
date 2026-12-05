@@ -4,7 +4,7 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AnnoItem, AnnoPayload, BBoxGeometry, Issue, LabelValue, SchemaTrack, Stream, TaskSchema, Telemetry } from '@/lib/types';
 import { PlayerController, usePlayerTime } from '@/lib/player';
-import { EDITOR_TYPES, RANGE_TYPES, clamp, describeItem, itemEnd, itemStart, newId, normalizePayload, round3, trackColor } from '@/lib/anno';
+import { EDITOR_TYPES, boxesAt, RANGE_TYPES, clamp, describeItem, itemEnd, itemStart, newId, normalizePayload, round3, trackColor } from '@/lib/anno';
 import { fmtTime } from '@/lib/format';
 import { Transport, VideoGrid } from './Player';
 import Timeline, { Highlight, TimelineGroup } from './Timeline';
@@ -312,7 +312,7 @@ export default function AnnotationEditor(props: Props) {
             onPickCamera={bboxTracks.length ? setCamera : undefined}
             renderOverlay={bboxTracks.length ? (s) => (
               <BBoxOverlay
-                boxes={payload.items.filter((i) => i.type === 'bbox' && i.stream === s.camera && Math.abs((i.t ?? -9) - time) <= frameTol)}
+                boxes={boxesAt(payload.items, s.camera, time, frameTol)}
                 selectedId={selectedId}
                 canDraw={!readOnly && actTrack?.type === 'bbox'}
                 readOnly={readOnly}

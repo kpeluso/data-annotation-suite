@@ -326,3 +326,4 @@ button.lane-label { cursor: pointer; } button.lane-label:hover { background: var
 .timeline .when { font: 11px var(--mono); color: var(--text-3); margin-right: 6px; } .timeline details { margin-top: 3px; } .timeline summary { cursor: pointer; font-size: 12px; color: var(--text-3); }
 .reason { white-space: pre-wrap; word-break: break-word; }
 .linkish { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+.bbox.between { border-style: dashed; pointer-events: none; opacity: 0.85; }

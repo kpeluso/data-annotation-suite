@@ -8,7 +8,7 @@ import BBoxOverlay from './BBoxOverlay';
 import { useCurrentProject } from './AppShell';
 import { Chip, StateChip } from './ui';
 import { fmtDate, fmtDur, fmtTime, humanize } from '@/lib/format';
-import { describeItem, trackColor } from '@/lib/anno';
+import { boxesAt, describeItem, trackColor } from '@/lib/anno';
 
 /** Episode + telemetry + a player controller sized to the episode. */
 export function useEpisodeMedia(id: string) {
@@ -164,7 +164,7 @@ export function ReadOnlyBoxes({ ctrl, camera, items, tracks, selectedId, onSelec
 }) {
   const time = usePlayerTime(ctrl, Math.min(60, ctrl.fps));
   const tol = 0.5 / ctrl.fps + 1e-4;
-  const boxes = items.filter((i) => i.type === 'bbox' && i.stream === camera && Math.abs((i.t ?? -9) - time) <= tol);
+  const boxes = boxesAt(items, camera, time, tol);
   if (!boxes.length) return null;
   return (
     <BBoxOverlay boxes={boxes} selectedId={selectedId || null} canDraw={false} readOnly color="#e8590c" colorOf={(it) => trackColor(tracks, it.track)}

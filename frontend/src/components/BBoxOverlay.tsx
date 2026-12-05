@@ -103,6 +103,13 @@ export default function BBoxOverlay({ boxes, selectedId, canDraw, readOnly, colo
         if (!g || typeof g.x !== 'number') return null;
         const sel = selectedId === it.id;
         const c = colorOf(it);
+        if (it.id.startsWith('~')) {   // in-between box (interpolated between two keyframes): shown, not editable
+          return (
+            <div key={it.id} className="bbox between" style={{ ...style(g), borderColor: c }} title="Between two box keyframes (interpolated for display). Step to a keyframe to edit.">
+              <span className="bbox-tag" style={{ background: c }}>{it.label || 'box'}</span>
+            </div>
+          );
+        }
         return (
           <div
             key={it.id}
