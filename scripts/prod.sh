@@ -31,6 +31,11 @@ TS_IP="$(envget TAILSCALE_IP)"; SITE_HOST="$(envget SITE_HOST)"
 HTTPS_PORT="$(envget HTTPS_PORT 8443)"; S3_HTTPS_PORT="$(envget S3_HTTPS_PORT 9443)"
 CF_TOKEN="$(envget CLOUDFLARE_API_TOKEN)"; TLS_MODE="$(envget TLS_MODE internal)"
 S3_AK="$(envget S3_ACCESS_KEY)"; S3_SK="$(envget S3_SECRET_KEY)"
+# Optional access from outside Tailscale: an outbound Cloudflare Tunnel (no inbound port is opened) whose application
+# hostname sits behind Cloudflare Access. Set up by scripts/public_access.py; active only when both values are present.
+TUNNEL_TOKEN="$(envget PUBLIC_TUNNEL_TOKEN)"; MEDIA_HOST="$(envget PUBLIC_MEDIA_HOST)"
+TUNNEL_SITE_PORT=47080; TUNNEL_MEDIA_PORT=47090; CLOUDFLARED="${CLOUDFLARED_BIN:-cloudflared}"
+PUBLIC=0; [ -n "$TUNNEL_TOKEN" ] && [ -n "$MEDIA_HOST" ] && PUBLIC=1
 [ -n "$TS_IP" ] && [ -n "$SITE_HOST" ] && [ -n "$S3_AK" ] && [ -n "$S3_SK" ] || { echo "TAILSCALE_IP, SITE_HOST, S3_ACCESS_KEY and S3_SECRET_KEY must be set in $ENVF"; exit 1; }
 case "$TS_IP" in 100.*|fd7a:*) ;; *) echo "TAILSCALE_IP ($TS_IP) is not a Tailscale address - refusing to bind the ingress to it"; exit 1;; esac
 port_sfx() { [ "$1" = 443 ] && printf '' || printf ':%s' "$1"; }
@@ -40,10 +45,14 @@ REDIS_PORT=46379; NATS_PORT=44222; NATS_MON=48222; MINIO_PORT=49000; API_PORT=48
 export DAS_ENV_FILE="$ENVF" APP_ENV=production COOKIE_SECURE=true
 export APP_BASE_URL="https://$SITE_HOST$(port_sfx "$HTTPS_PORT")"
 export S3_PUBLIC_ENDPOINT_URL="https://$SITE_HOST:$S3_HTTPS_PORT" S3_ENDPOINT_URL="http://127.0.0.1:$MINIO_PORT"
+if [ "$PUBLIC" = 1 ]; then
+  [ "$HTTPS_PORT" = 443 ] || { echo "public access needs HTTPS_PORT=443"; exit 1; }
+  export S3_PUBLIC_ENDPOINT_URL="https://$MEDIA_HOST"
+fi
 export REDIS_URL="redis://127.0.0.1:$REDIS_PORT/0" NATS_URL="nats://127.0.0.1:$NATS_PORT" WORK_DIR="$DATA/work"
 export WORKER_METRICS_PORT=$WORKER_METRICS TRANSCODE_THREADS=1 TRANSCODE_MAX_CONCURRENCY=1
 
-NAMES="redis nats minio api worker web caddy"
+NAMES="redis nats minio api worker web caddy"; [ "$PUBLIC" = 1 ] && NAMES="$NAMES cloudflared"
 sup() { # name, workdir, command... : run under a restart loop in its own process group
   local name=$1 dir=$2 pidf="$DATA/run/$1.pid"; shift 2
   if [ -f "$pidf" ] && kill -0 "$(cat "$pidf")" 2>/dev/null; then echo "$name already running"; return; fi
@@ -72,6 +81,36 @@ CONF
     [ -n "$CF_TOKEN" ] || { echo "TLS_MODE=cloudflare needs CLOUDFLARE_API_TOKEN in $ENVF"; exit 1; }
     tls=$'tls {\n\t\tdns cloudflare {env.CLOUDFLARE_API_TOKEN}\n\t\tresolvers 1.1.1.1\n\t}'
   fi
+  local public_sites=""
+  if [ "$PUBLIC" = 1 ]; then
+    # Loopback-only listeners for the tunnel. Cloudflare ends TLS and names the visitor in CF-Connecting-IP; nothing
+    # but cloudflared on this machine can reach these ports, so those values can be passed on as the client address.
+    public_sites="http://:$TUNNEL_SITE_PORT {
+	bind 127.0.0.1
+	import app
+	@api path /api/* /healthz /readyz
+	reverse_proxy @api 127.0.0.1:$API_PORT {
+		flush_interval -1
+		header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+		header_up X-Forwarded-Proto https
+	}
+	reverse_proxy 127.0.0.1:$WEB_PORT {
+		header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+		header_up X-Forwarded-Proto https
+	}
+}
+http://:$TUNNEL_MEDIA_PORT {
+	bind 127.0.0.1
+	# Object storage for the browser. This hostname has no Cloudflare Access gate (media and uploads are cross-site
+	# requests that cannot carry its cookie), so only presigned requests and CORS preflights are let through.
+	@unsigned {
+		not method OPTIONS
+		not query X-Amz-Signature=*
+	}
+	respond @unsigned 403
+	reverse_proxy 127.0.0.1:$MINIO_PORT
+}"
+  fi
   cat >"$DATA/run/Caddyfile" <<CONF
 {
 	admin off
@@ -80,8 +119,7 @@ CONF
 	storage file_system $DATA/caddy
 	skip_install_trust
 }
-$SITE_HOST:$HTTPS_PORT {
-	$tls
+(app) {
 	encode zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000"
@@ -92,6 +130,10 @@ $SITE_HOST:$HTTPS_PORT {
 	}
 	@blocked path /metrics /api/dev/* /api/docs* /api/openapi.json
 	respond @blocked 404
+}
+$SITE_HOST:$HTTPS_PORT {
+	$tls
+	import app
 	@api path /api/* /healthz /readyz
 	reverse_proxy @api 127.0.0.1:$API_PORT {
 		flush_interval -1
@@ -106,6 +148,7 @@ $SITE_HOST:$S3_HTTPS_PORT {
 	}
 	reverse_proxy 127.0.0.1:$MINIO_PORT
 }
+$public_sites
 CONF
 }
 
@@ -133,7 +176,12 @@ up() {
   sup api "$ROOT/backend" "$PY" -m uvicorn das.api.main:app --host 127.0.0.1 --port $API_PORT --proxy-headers --forwarded-allow-ips 127.0.0.1
   sup web "$ROOT/frontend/.next/standalone" env NODE_ENV=production HOSTNAME=127.0.0.1 PORT=$WEB_PORT API_INTERNAL_URL="http://127.0.0.1:$API_PORT" node server.js
   sup caddy "$DATA" env CLOUDFLARE_API_TOKEN="$CF_TOKEN" HOME="$DATA/caddy" "$CADDY" run --config "$DATA/run/Caddyfile" --adapter caddyfile
-  echo; echo "Site: $APP_BASE_URL   (reachable only over Tailscale; logs in $DATA/logs)"
+  if [ "$PUBLIC" = 1 ]; then
+    sup cloudflared "$DATA" env TUNNEL_TOKEN="$TUNNEL_TOKEN" "$CLOUDFLARED" tunnel --no-autoupdate --metrics 127.0.0.1:47091 run
+    echo; echo "Site: $APP_BASE_URL   (public through Cloudflare Tunnel, behind Cloudflare Access; logs in $DATA/logs)"
+  else
+    echo; echo "Site: $APP_BASE_URL   (reachable only over Tailscale; logs in $DATA/logs)"
+  fi
 }
 
 status() {
@@ -149,7 +197,7 @@ status() {
 
 case "${1:-}" in
   up) up;;
-  down) for n in caddy web api worker minio nats redis; do stop_one "$n"; done;;
+  down) for n in cloudflared caddy web api worker minio nats redis; do stop_one "$n"; done;;
   restart) shift; if [ $# -eq 0 ]; then "$0" down; exec "$0" up; else for n in "$@"; do stop_one "$n"; done; exec "$0" up; fi;;
   status) status;;
   smoke) cd "$ROOT/backend"; exec "$PY" "$ROOT/scripts/prod_smoke.py";;

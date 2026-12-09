@@ -25,6 +25,22 @@ Then on the host: `sudo tailscale up --advertise-tags=tag:data` (re-authenticati
 uses the default allow-all policy, adding rules replaces it - review the result so other devices keep the access
 they need.
 
+### Optional access from outside Tailscale
+
+Off by default. `scripts/public_access.py on` makes the site reachable from the internet without opening any inbound
+port: `cloudflared` dials out to Cloudflare, and Caddy gains two listeners on 127.0.0.1 that only it can reach.
+
+- The application hostname is behind Cloudflare Access: a visitor must first prove an address listed in
+  `PUBLIC_ACCESS_EMAILS` (one-time code by email), then sign in to the app as usual. `cloudflared` also checks the
+  Access token itself and refuses requests without one. The script creates the gate before it changes DNS, confirms
+  from outside that anonymous requests are sent to the Access sign-in, and switches DNS back if one reaches the app.
+- The media hostname (`<site>-media`) has no Access gate, because video and upload requests are cross-site and cannot
+  carry its cookie. Caddy answers 403 to anything that is not a presigned request or a CORS preflight, so the bucket
+  cannot be listed or read without a URL the app issued to a signed-in member (valid for a limited time).
+- Everyone, including tailnet devices, then reaches the site through Cloudflare, which ends TLS and can see traffic.
+  Requests are limited to 100 MB by Cloudflare's free plan; uploads are sent in 16 MB parts, so they fit.
+- `scripts/public_access.py off` points DNS back at the Tailscale address.
+
 ## Authentication
 
 - Passwordless magic links, implemented in this codebase (Supabase Auth is not used).
