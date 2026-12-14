@@ -110,15 +110,36 @@ def ensure_gate(ctx):
     spec = {"name": APP_NAME, "domain": ctx["site"], "type": "self_hosted", "session_duration": "24h",
             "app_launcher_visible": False}
     app = cf("PUT", f"/accounts/{a}/access/apps/{apps[0]['id']}", spec) if apps else cf("POST", f"/accounts/{a}/access/apps", spec)
-    pol = {"name": "Invited people", "decision": "allow", "include": allowed()}
-    existing = cf("GET", f"/accounts/{a}/access/apps/{app['id']}/policies")
-    if existing:
-        cf("PUT", f"/accounts/{a}/access/apps/{app['id']}/policies/{existing[0]['id']}", pol)
-        for extra in existing[1:]:
-            cf("DELETE", f"/accounts/{a}/access/apps/{app['id']}/policies/{extra['id']}")
-    else:
-        cf("POST", f"/accounts/{a}/access/apps/{app['id']}/policies", pol)
+    wanted = [{"name": "Invited people", "decision": "allow", "include": allowed(), "precedence": 1}]
+    try:  # optional: needs the extra permission Access: Service Tokens: Edit
+        st = ensure_smoke_token(ctx)
+    except CfError:
+        st = None
+    if st:
+        wanted.append({"name": "Smoke test (service token)", "decision": "non_identity",
+                       "include": [{"service_token": {"token_id": st}}], "precedence": 2})
+    base = f"/accounts/{a}/access/apps/{app['id']}/policies"
+    existing = {p["name"]: p for p in cf("GET", base)}
+    for pol in wanted:
+        old = existing.pop(pol["name"], None)
+        cf("PUT", f"{base}/{old['id']}", pol) if old else cf("POST", base, pol)
+    for old in existing.values():
+        cf("DELETE", f"{base}/{old['id']}")
     return app["aud"]
+
+
+def ensure_smoke_token(ctx):
+    """A service token lets scripts/prod_smoke.py pass the gate (no person, no email). Its secret goes to the env file."""
+    a = ctx["account"]
+    mine = [t for t in cf("GET", f"/accounts/{a}/access/service_tokens") if t.get("name") == "das-smoke"]
+    if mine and envget("PUBLIC_SMOKE_CLIENT_ID") == mine[0].get("client_id"):
+        return mine[0]["id"]
+    for t in mine:  # secret lost: replace the token
+        cf("DELETE", f"/accounts/{a}/access/service_tokens/{t['id']}")
+    t = cf("POST", f"/accounts/{a}/access/service_tokens", {"name": "das-smoke", "duration": "8760h"})
+    envset("PUBLIC_SMOKE_CLIENT_ID", t["client_id"])
+    envset("PUBLIC_SMOKE_CLIENT_SECRET", t["client_secret"])
+    return t["id"]
 
 
 def ensure_tunnel(ctx, team_name, aud):
@@ -152,18 +173,25 @@ def set_dns(ctx, name, rtype, content, proxied):
         cf("POST", f"/zones/{z}/dns_records", body)
 
 
-def probe(url):
-    """Status and redirect target of an anonymous request, without following redirects."""
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *a, **k):
-            return None
+def public_addresses(host):
+    """A records as the internet sees them (Cloudflare DNS over HTTPS), not this machine's possibly stale cache."""
+    req = urllib.request.Request(f"https://cloudflare-dns.com/dns-query?name={host}&type=A", headers={"accept": "application/dns-json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return [x["data"] for x in json.load(r).get("Answer", []) if x.get("type") == 1]
+
+
+def probe(host, path="/login"):
+    """(status, redirect target) of an anonymous request sent to the public address, without following redirects."""
     try:
-        with urllib.request.build_opener(NoRedirect).open(url, timeout=20) as r:
-            return r.status, ""
-    except urllib.error.HTTPError as e:
-        return e.code, e.headers.get("Location", "")
-    except Exception as e:  # DNS not yet propagated, etc.
-        return 0, str(e)
+        ips = public_addresses(host)
+    except Exception as e:
+        return 0, f"dns: {e}"
+    if not ips or envget("TAILSCALE_IP") in ips:
+        return 0, "public DNS does not point at Cloudflare yet"
+    out = subprocess.run(["curl", "-s", "-m", "20", "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}",
+                          "--resolve", f"{host}:443:{ips[0]}", f"https://{host}{path}"], capture_output=True, text=True)
+    code, _, loc = out.stdout.partition(" ")
+    return int(code or 0), loc
 
 
 def check():
@@ -215,12 +243,13 @@ def on():
     set_dns(ctx, ctx["media"], "CNAME", target, True)
     set_dns(ctx, ctx["site"], "CNAME", target, True)
     print("DNS now points at the tunnel; checking the gate from the outside")
-    for _ in range(30):
-        code, loc = probe(f"https://{ctx['site']}/login")
+    code, loc = 0, ""
+    for _ in range(45):
+        code, loc = probe(ctx["site"])
         if code in (302, 303) and "cloudflareaccess.com" in loc:
             print(f"verified: an anonymous request to https://{ctx['site']} is sent to the Cloudflare Access sign-in")
             return
-        if code == 200:
+        if code and code < 300 or (code in (301, 302, 303, 307, 308) and "cloudflareaccess.com" not in loc):
             off()
             sys.exit("an anonymous request reached the app without the gate: DNS was switched back to Tailscale")
         time.sleep(4)

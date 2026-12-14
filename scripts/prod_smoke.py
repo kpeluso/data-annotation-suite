@@ -36,7 +36,16 @@ with session_scope() as db:
     sess_id = sess.id
 
 verify = os.environ.get("SMOKE_CA") or False   # internal CA is not in the system trust store
-c = httpx.Client(base_url=base, verify=verify, cookies={s.session_cookie_name: jwt}, headers={"origin": base}, timeout=60)
+# When the site is public it sits behind Cloudflare Access; the smoke test passes the gate with its service token.
+gate = {"CF-Access-Client-Id": os.environ.get("PUBLIC_SMOKE_CLIENT_ID", ""), "CF-Access-Client-Secret": os.environ.get("PUBLIC_SMOKE_CLIENT_SECRET", "")}
+gate = gate if all(gate.values()) else {}
+if not gate and (via := os.environ.get("SMOKE_VIA_IP")):
+    # No service token: reach the app over the Tailscale ingress (same name, same certificate). Media still goes
+    # through whatever address the presigned URLs name.
+    import socket
+    _gai, _host = socket.getaddrinfo, httpx.URL(base).host
+    socket.getaddrinfo = lambda h, *a, **k: _gai(via if h == _host else h, *a, **k)
+c = httpx.Client(base_url=base, verify=verify, cookies={s.session_cookie_name: jwt}, headers={"origin": base, **gate}, timeout=60)
 
 
 def call(method, url, body=None, ok=(200, 201, 202, 204)):
@@ -51,9 +60,9 @@ def step(msg):
 
 
 import re
-page = httpx.get(base + "/login", verify=verify, timeout=30)
+page = httpx.get(base + "/login", verify=verify, headers=gate, timeout=30)
 assets = sorted(set(re.findall(r'/_next/static/[^"\\]+\.(?:js|css)', page.text)))
-bad = [a for a in assets if httpx.get(base + a, verify=verify, timeout=30).status_code != 200]
+bad = [a for a in assets if httpx.get(base + a, verify=verify, headers=gate, timeout=30).status_code != 200]
 if page.status_code != 200 or not assets or bad:
     sys.exit(f"FAIL web app: /login {page.status_code}, {len(assets)} assets, not served: {bad[:3]}")
 step(f"sign-in page and its {len(assets)} script/style files are served")
@@ -95,7 +104,7 @@ m = c.get(hls)
 seg = c.get(hls.replace("master.m3u8", "240p/seg_00000.ts"), headers={"Range": "bytes=0-187"})
 if m.status_code != 200 or "#EXT-X-STREAM-INF" not in m.text or seg.status_code != 206 or seg.content[0] != 0x47:
     sys.exit(f"FAIL HLS playback: playlist {m.status_code}, segment {seg.status_code}")
-anon = httpx.get(base + hls, verify=verify)
+anon = httpx.get(base + hls, verify=verify, headers=gate)
 if anon.status_code not in (401, 404):
     sys.exit(f"FAIL video reachable without a session: {anon.status_code}")
 step("HLS playlist + segment served to the session, refused without one")

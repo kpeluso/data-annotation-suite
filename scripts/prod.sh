@@ -200,7 +200,8 @@ case "${1:-}" in
   down) for n in cloudflared caddy web api worker minio nats redis; do stop_one "$n"; done;;
   restart) shift; if [ $# -eq 0 ]; then "$0" down; exec "$0" up; else for n in "$@"; do stop_one "$n"; done; exec "$0" up; fi;;
   status) status;;
-  smoke) cd "$ROOT/backend"; exec "$PY" "$ROOT/scripts/prod_smoke.py";;
+  smoke) cd "$ROOT/backend"; [ "$PUBLIC" = 1 ] && export PUBLIC_SMOKE_CLIENT_ID="$(envget PUBLIC_SMOKE_CLIENT_ID)" PUBLIC_SMOKE_CLIENT_SECRET="$(envget PUBLIC_SMOKE_CLIENT_SECRET)" SMOKE_VIA_IP="$TS_IP"
+    exec "$PY" "$ROOT/scripts/prod_smoke.py";;
   backup) d="$(realpath -m "${2:?usage: prod.sh backup <dir>}")"; mkdir -p "$d"; chmod 700 "$d"; cd "$ROOT/backend"
     PG_DUMP="$TOOLS/mamba/envs/pg17/bin/pg_dump" exec "$PY" "$ROOT/scripts/prod_backup.py" "$d";;
   install-backup)

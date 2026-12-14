@@ -4,7 +4,8 @@
 
 - The application, its API, object storage and every admin/observability interface are reachable only on the
   host's tailnet address. Compose publishes exactly two ports, both bound to `${TAILSCALE_IP}`.
-- No Tailscale Funnel, no Cloudflare Tunnel route, no public DNS record that points at a public address.
+- No Tailscale Funnel. By default no Cloudflare Tunnel route and no public DNS record that points at a public address;
+  the optional public access below (enabled on this deployment since 14 December 2026) changes that.
 - Outbound only: Supabase (Postgres/TLS), Resend (HTTPS), optional VLM/Argus/Snowflake, Let's Encrypt + Cloudflare
   API (if `TLS_MODE=cloudflare`).
 

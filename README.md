@@ -33,7 +33,7 @@ Details and the Docker alternative: [`docs/local-development.md`](docs/local-dev
 | [What we built and how to test it](docs/WHAT_WE_BUILT_AND_HOW_TO_TEST.md) | product owner / tester |
 | [Architecture](docs/architecture.md) | how the pieces fit, lifecycle diagram |
 | [Local development](docs/local-development.md) | running and testing on a laptop or server |
-| [Deployment](docs/deployment.md) | Tailscale-only production setup |
+| [Deployment](docs/deployment.md) | production setup (Tailscale-only, or public behind Cloudflare Access) |
 | [Operations](docs/operations.md) | health, logs/metrics/traces, backups, upgrades, secret rotation |
 | [Security and Tailscale](docs/security.md) | access boundary, auth, permissions, ACL snippet |
 | [Data model](docs/data-model.md) | tables, annotation format, what is immutable |
