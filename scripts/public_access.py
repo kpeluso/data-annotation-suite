@@ -7,6 +7,7 @@
 
 Reads from the env file (never prints secret values):
   CLOUDFLARE_ACCESS_API_TOKEN  token with Account > Cloudflare Tunnel: Edit, Account > Access: Apps and Policies: Edit,
+                               Account > Access: Organizations, Identity Providers, and Groups: Edit,
                                Zone > DNS: Edit (somuchflare.com)
   PUBLIC_ACCESS_EMAILS         who may pass the gate: comma-separated addresses and/or @domains
   SITE_HOST, TAILSCALE_IP      as already used by scripts/prod.sh
@@ -94,8 +95,17 @@ def team(ctx):
     return org["auth_domain"].split(".")[0]
 
 
+def ensure_login_method(ctx):
+    """Visitors prove their address with a one-time code by email; without a login method nobody can pass the gate."""
+    a = ctx["account"]
+    idps = cf("GET", f"/accounts/{a}/access/identity_providers")
+    if not any(x.get("type") == "onetimepin" for x in idps):
+        cf("POST", f"/accounts/{a}/access/identity_providers", {"name": "One-time PIN", "type": "onetimepin", "config": {}})
+
+
 def ensure_gate(ctx):
     a = ctx["account"]
+    ensure_login_method(ctx)
     apps = [x for x in cf("GET", f"/accounts/{a}/access/apps") if x.get("domain") == ctx["site"]]
     spec = {"name": APP_NAME, "domain": ctx["site"], "type": "self_hosted", "session_duration": "24h",
             "app_launcher_visible": False}
@@ -172,7 +182,8 @@ def check():
     except CfError as e:
         say(False, f"zone access ({e})")
         return False
-    for label, fn in (("Zero Trust is enabled on the account and the token may manage Access", lambda: team(ctx)),
+    for label, fn in (("Zero Trust is enabled on the account and the token may read its settings", lambda: team(ctx)),
+                      ("token may manage Access applications", lambda: cf("GET", f"/accounts/{ctx['account']}/access/apps")),
                       ("token may manage tunnels", lambda: cf("GET", f"/accounts/{ctx['account']}/cfd_tunnel?is_deleted=false")),
                       ("token may edit DNS", lambda: cf("GET", f"/zones/{ctx['zone']}/dns_records?name={ctx['site']}"))):
         try:
